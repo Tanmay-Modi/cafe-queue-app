@@ -14,7 +14,9 @@ import '../screens/queue/add_customer_screen.dart';
 import '../screens/queue/queue_detail_screen.dart';
 import '../screens/queue/queue_history_screen.dart';
 import '../screens/qr_code/qr_code_screen.dart';
+import '../screens/tables/tables_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../screens/staff/staff_screen.dart';
 import '../screens/profile/profile_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -28,7 +30,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   final initialLocation = currentAuth == null
       ? '/splash'
       : currentAuth.status == AuthStatus.authenticated
-          ? '/dashboard'
+          ? currentAuth.account.homeRoute
           : '/login';
 
   final router = GoRouter(
@@ -47,8 +49,11 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       // SplashScreen handles its own timed navigation — don't auto-redirect
       if (onSplash) return null;
-      if (!isAuth && !onAuthPage) return '/login';
-      if (isAuth  &&  onAuthPage) return '/dashboard';
+      if (!isAuth) return onAuthPage ? null : '/login';
+      final account = authState!.account;
+      if (onAuthPage) return account.homeRoute;
+      // Staff only reach the pages of their jobs; anything else opens their home page.
+      if (!account.allowsPage(state.uri.path)) return account.homeRoute;
       return null;
     },
     routes: [
@@ -68,8 +73,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           entryId: int.parse(state.pathParameters['id']!),
         ),
       ),
+      GoRoute(path: '/tables',          pageBuilder: (_, state) => _buildTabPage(state, const TablesScreen())),
       GoRoute(path: '/qr-code',         pageBuilder: (_, state) => _buildTabPage(state, const QrCodeScreen())),
       GoRoute(path: '/settings',        builder: (_, _) => const SettingsScreen()),
+      GoRoute(path: '/staff',           builder: (_, _) => const StaffScreen()),
       GoRoute(path: '/profile',         pageBuilder: (_, state) => _buildTabPage(state, const ProfileScreen())),
     ],
     errorBuilder: (context, state) => Scaffold(

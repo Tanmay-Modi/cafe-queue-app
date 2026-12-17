@@ -23,6 +23,7 @@ class UndoSnackBar {
   /// [visibleFor] is the server's undo window. With [messageHoldSeconds] the toast counts down to the
   /// guest's message; without it (the cafe sends no messages) it simply asks "Was this a mistake?".
   /// If the guest was already changed (for example restored from the detail screen), it says so calmly.
+  /// [warningAfterUndo], read after a successful undo, replaces the reply when it returns a text.
   /// Takes the messenger (read before the action) because the card may be rebuilt away after it.
   ///
   /// A floating snack bar of the screen's Scaffold, so it sits just above the bottom dock.
@@ -32,6 +33,7 @@ class UndoSnackBar {
     required Future<void> Function() onUndo,
     Duration? visibleFor,
     int? messageHoldSeconds,
+    String? Function()? warningAfterUndo,
   }) {
     final duration = visibleFor ?? defaultVisibleFor;
 
@@ -46,7 +48,13 @@ class UndoSnackBar {
       } catch (_) {
         reply = 'This guest was already updated.';
       }
-      if (messenger.mounted) AppSnackBar.success(messenger.context, reply);
+      final warning = warningAfterUndo?.call();
+      if (!messenger.mounted) return;
+      if (warning != null) {
+        AppSnackBar.error(messenger.context, warning);
+      } else {
+        AppSnackBar.success(messenger.context, reply);
+      }
     }
 
     // The toast takes the small toast's place at the bottom, so the two never overlap.
@@ -70,7 +78,6 @@ class UndoSnackBar {
           duration: duration,
           messageHoldSeconds: messageHoldSeconds,
           onUndo: undo,
-          onClose: messenger.hideCurrentSnackBar,
         ),
       ));
   }
@@ -82,20 +89,18 @@ class _UndoToast extends StatelessWidget {
     required this.duration,
     required this.messageHoldSeconds,
     required this.onUndo,
-    required this.onClose,
   });
 
   final String message;
   final Duration duration;
   final int? messageHoldSeconds;
   final VoidCallback onUndo;
-  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
         child: Row(children: [
           const Icon(LucideIcons.checkCircle2, size: 16, color: AppTheme.amber),
           const SizedBox(width: 10),
@@ -109,7 +114,9 @@ class _UndoToast extends StatelessWidget {
               _UndoHint(messageHoldSeconds: messageHoldSeconds),
             ]),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
+          // One big target and no close button next to it: a hurried tap cannot hit the wrong one.
+          // The toast closes by itself when its time is up.
           Semantics(
             button: true,
             label: 'Undo',
@@ -117,22 +124,16 @@ class _UndoToast extends StatelessWidget {
             child: QePressable(
               onTap: onUndo,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(color: AppTheme.amber, borderRadius: BorderRadius.circular(12)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(LucideIcons.rotateCcw, size: 14, color: AppTheme.ink),
-                  const SizedBox(width: 4),
-                  Text('Undo', style: AppTheme.sans(12, weight: FontWeight.w800, color: AppTheme.ink)),
+                constraints: const BoxConstraints(minHeight: 48, minWidth: 96),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(color: AppTheme.amber, borderRadius: BorderRadius.circular(14)),
+                child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const Icon(LucideIcons.rotateCcw, size: 18, color: AppTheme.ink),
+                  const SizedBox(width: 6),
+                  Text('Undo', style: AppTheme.sans(16, weight: FontWeight.w800, color: AppTheme.ink)),
                 ]),
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: 'Close',
-            onPressed: onClose,
-            visualDensity: VisualDensity.compact,
-            icon: Icon(LucideIcons.x, size: 16, color: Colors.white.withValues(alpha: 0.6)),
           ),
         ]),
       ),

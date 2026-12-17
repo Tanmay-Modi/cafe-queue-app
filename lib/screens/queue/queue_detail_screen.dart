@@ -11,11 +11,16 @@ import '../../models/queue_entry.dart';
 import '../widgets/qe_ui.dart';
 import '../widgets/queue_wait_labels.dart';
 import 'widgets/edit_customer_sheet.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/queue_provider.dart';
 import '../../providers/providers.dart';
 import '../widgets/shared.dart';
 import '../widgets/undo_snack_bar.dart';
 import 'widgets/queue_detail_skeleton.dart';
+import '../../providers/tables_provider.dart';
+import '../tables/widgets/pick_tables_sheet.dart';
+import '../tables/widgets/table_actions_card.dart';
+import '../tables/widgets/table_sheets.dart';
 
 class QueueDetailScreen extends ConsumerStatefulWidget {
   final int entryId;
@@ -47,8 +52,22 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _actionLoading = false);
-      AppSnackBar.error(context, 'Action failed. Please try again.');
+      // A table taken on another phone gets its own message; nothing was changed.
+      AppSnackBar.error(context, tableChangedElsewhereMessage(e) ?? 'Action failed. Please try again.');
     }
+  }
+
+  /// Asks for the table(s) to keep when the cafe has free ones, then calls with the undo bar.
+  Future<void> _callGuest(QueueEntry entry) async {
+    final notifier = ref.read(queueProvider.notifier);
+    final tableIds = await pickTablesForCall(context, ref, entry);
+    if (tableIds == null || !mounted) return;
+    await _doUndoableAction(
+      action: () => notifier.call(entry.id, tableIds: tableIds),
+      undo: () => notifier.undoCall(entry.id),
+      doneMessage: '#${entry.queueNumber} ${entry.displayName} marked as called.',
+    );
+    if (tableIds.isNotEmpty) ref.invalidate(tablesProvider);
   }
 
   /// Runs Call, Cancel or No-show and shows the same undo bar as the queue list: an undo within
@@ -63,11 +82,14 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
     await _doAction(() async => (result = await action()).entry);
     final done = result;
     if (done == null) return;
+    final tableMode = ref.read(tableModeProvider);
+    QueueEntry? undone;
     UndoSnackBar.show(
       messenger,
       message: doneMessage,
+      warningAfterUndo: () => undone == null ? null : buildNoTableAfterRestoreWarning(undone!, tableMode: tableMode),
       onUndo: () async {
-        final entry = await undo();
+        final entry = undone = await undo();
         if (!mounted) return;
         setState(() {
           _entryFuture = Future.value(entry);
@@ -137,18 +159,30 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
   }
 
   Widget _body(QueueEntry entry) {
+    final canManageQueue = ref.watch(appAccountProvider).canManageQueue;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 64),
       children: [
         // A mistaken Call, Skip, Cancel or No-show can be undone right here, at the top.
-        if (entry.canUndoCall || entry.canRestore) ...[
+        if ((entry.canUndoCall || entry.canRestore) && canManageQueue) ...[
           _mistakeUndoCard(entry),
           const SizedBox(height: 16),
         ],
         _infoCard(entry),
-        if (entry.isActive) ...[
+        if (entry.isActive && canManageQueue) ...[
           const SizedBox(height: 16),
           _actionsCard(entry),
+        ],
+        // A table manager only marks a called guest as seated.
+        if (!canManageQueue && entry.status == 'called') ...[
+          const SizedBox(height: 16),
+          QeButton(
+            label: 'Mark as Seated',
+            icon: LucideIcons.checkCircle2,
+            variant: QeVariant.caramel,
+            fullWidth: true,
+            onPressed: () => _doAction(() => ref.read(queueProvider.notifier).seat(entry.id)),
+          ),
         ],
       ],
     );
@@ -168,6 +202,8 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
         onTap: () => _openDialler(entry.phone),
       ),
       _InfoRow(icon: LucideIcons.users, label: 'Party Size', value: guestsLabel(entry.partySize)),
+      // The table(s) a called or seated guest was given.
+      if (entry.tableNames.isNotEmpty) _InfoRow(icon: LucideIcons.armchair, label: 'Table', value: entry.tableNames.join(' + ')),
       _InfoRow(icon: LucideIcons.calendarDays, label: 'Added At', value: _formatTime(entry.createdAt)),
       _InfoRow(icon: LucideIcons.clock, label: 'Waiting Duration', valueWidget: _WaitingDuration(entry: entry)),
       // Same "ahead" and wait range the customer sees on their tracking page.
@@ -305,7 +341,12 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
         _entryFuture = Future.value(entry);
         _actionLoading = false;
       });
-      AppSnackBar.success(context, 'Done. #${entry.queueNumber} is back in the queue.');
+      final warning = buildNoTableAfterRestoreWarning(entry, tableMode: ref.read(tableModeProvider));
+      if (warning != null) {
+        AppSnackBar.error(context, warning);
+      } else {
+        AppSnackBar.success(context, 'Done. #${entry.queueNumber} is back in the queue.');
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -384,13 +425,7 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
           label: 'Call Customer',
           icon: LucideIcons.phoneCall,
           fullWidth: true,
-          onPressed: inLine
-              ? () => _doUndoableAction(
-                    action: () => notifier.call(entry.id),
-                    undo: () => notifier.undoCall(entry.id),
-                    doneMessage: '$token ${entry.displayName} marked as called.',
-                  )
-              : null,
+          onPressed: inLine ? () => _callGuest(entry) : null,
         ),
         const SizedBox(height: 10),
         QeButton(

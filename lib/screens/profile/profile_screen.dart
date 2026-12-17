@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../config/app_config.dart';
 import '../../config/app_theme.dart';
 import '../../config/indian_mobile.dart';
+import '../../models/app_account.dart';
 import '../../models/cafe_profile.dart';
 import '../../providers/account_status_provider.dart';
 import '../../providers/auth_provider.dart';
@@ -37,7 +38,7 @@ class ProfileScreen extends ConsumerWidget {
           error: (_, _) => _ProfileError(onRetry: () => ref.invalidate(profileProvider)),
           data: (profile) => _ProfileBody(profile: profile),
         ),
-        bottomNavigationBar: BottomNav(currentIndex: 3),
+        bottomNavigationBar: BottomNav(currentIndex: 4),
       ),
     );
   }
@@ -254,7 +255,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
     );
     // A normal sign-out also stops push alerts to this phone and ends the session on every phone.
     if (confirmed && mounted) {
-      await ref.read(authProvider.notifier).logout(cleanupPushDevice: true, endServerSession: true);
+      await ref.read(authProvider.notifier).logout(cleanupPushDevice: ref.read(appAccountProvider).isOwner, endServerSession: true);
     }
   }
 
@@ -288,10 +289,61 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
     }
   }
 
+  // ── Staff page ────────────────────────────────────────────────────────────
+
+  /// A staff member's profile: who they are, their jobs, help and Sign Out. The cafe details,
+  /// settings and Delete Account belong to the owner.
+  Widget _staffBody(AppAccount account) {
+    final profile = widget.profile;
+    final unread = account.canManageQueue ? ref.watch(ownerUnreadCountProvider).valueOrNull ?? 0 : 0;
+    final settingsSupport = ref.watch(settingsProvider).valueOrNull?.support;
+    final support = (settingsSupport != null && settingsSupport.isNotEmpty) ? settingsSupport : ref.watch(supportDetailsProvider);
+
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        _Hero(profile: profile, uploading: false, onLogoTap: null),
+        Transform.translate(
+          offset: const Offset(0, -20),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+            child: Column(children: [
+              _ProfileCard(
+                title: 'You',
+                child: Column(children: [
+                  _InfoRow(icon: LucideIcons.userRound, label: 'Name', value: account.name, onEdit: null, first: true),
+                  _InfoRow(icon: LucideIcons.briefcase, label: 'Your job', value: account.jobLabel, onEdit: null),
+                  _InfoRow(icon: LucideIcons.store, label: 'Cafe', value: profile.name, onEdit: null, last: true),
+                ]),
+              ),
+              const SizedBox(height: 16),
+              _ProfileCard(
+                title: 'Account',
+                padding: const EdgeInsets.all(14),
+                titlePadding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                child: Column(children: [
+                  if (account.canManageQueue)
+                    _AccountRow(icon: LucideIcons.bell, label: 'Notifications', badge: unread, onTap: () => context.push('/notifications')),
+                  _AccountRow(icon: LucideIcons.headset, label: 'Help & Support', onTap: () => _showHelp(support)),
+                  _AccountRow(icon: LucideIcons.shieldCheck, label: 'Privacy Policy', external: true, onTap: () => _openLegal('/privacy')),
+                  _AccountRow(icon: LucideIcons.fileText, label: 'Terms & Conditions', external: true, onTap: () => _openLegal('/terms')),
+                ]),
+              ),
+              const SizedBox(height: 16),
+              QeButton(label: 'Sign Out', variant: QeVariant.secondary, size: QeSize.md, icon: LucideIcons.logOut, fullWidth: true, onPressed: _logout),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
+    final account = ref.watch(appAccountProvider);
+    if (!account.isOwner) return _staffBody(account);
     final profile = widget.profile;
     final unread = ref.watch(ownerUnreadCountProvider).valueOrNull ?? 0;
     final settingsSupport = ref.watch(settingsProvider).valueOrNull?.support;
@@ -343,6 +395,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                 titlePadding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
                 child: Column(children: [
                   _AccountRow(icon: LucideIcons.settings2, label: 'Settings', onTap: () => context.push('/settings')),
+                  _AccountRow(icon: LucideIcons.usersRound, label: 'Staff', onTap: () => context.push('/staff')),
                   _AccountRow(
                     icon: LucideIcons.bell,
                     label: 'Notifications',
@@ -406,7 +459,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
 class _Hero extends StatelessWidget {
   final CafeProfile profile;
   final bool uploading;
-  final VoidCallback onLogoTap;
+  final VoidCallback? onLogoTap;
   const _Hero({required this.profile, required this.uploading, required this.onLogoTap});
 
   @override
@@ -463,7 +516,8 @@ class _Hero extends StatelessWidget {
 class _Avatar extends StatelessWidget {
   final String? logoUrl;
   final bool uploading;
-  final VoidCallback onCameraTap;
+  /// Null for staff: only the owner changes the logo, so no camera button shows.
+  final VoidCallback? onCameraTap;
   const _Avatar({required this.logoUrl, required this.uploading, required this.onCameraTap});
 
   @override
@@ -490,7 +544,7 @@ class _Avatar extends StatelessWidget {
         ),
         child: ClipRRect(borderRadius: BorderRadius.circular(18), child: content),
       ),
-      if (!uploading)
+      if (!uploading && onCameraTap != null)
         Positioned(
           right: -6,
           bottom: -6,

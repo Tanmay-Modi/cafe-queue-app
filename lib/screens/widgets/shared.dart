@@ -3,42 +3,59 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../config/app_theme.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/queue_provider.dart';
 import 'qe_ui.dart';
 import 'queueeasy_logo.dart';
 
 // ─── Bottom Navigation (dark dock) ────────────────────────────────────────────
 
-/// The design's dark dock: espresso bar with rounded top, four tabs, a caramel bar on top of the
+/// The design's dark dock: espresso bar with rounded top, five tabs, a caramel bar on top of the
 /// active tab. Each tab screen builds its own dock, so the bar slides in from the tab you came from.
-class BottomNav extends StatelessWidget {
+/// The Tables tab shows only when Table management is on (or while on that page). Staff see only
+/// the tabs of their jobs.
+class BottomNav extends ConsumerWidget {
   /// Height of the bar above the system navigation area (toasts float just above it).
   static const double height = 68;
 
   /// Pages that show this bar, so a toast knows to sit above it.
-  static const tabRoutes = {'/dashboard', '/queue', '/qr-code', '/profile'};
+  static const tabRoutes = {'/dashboard', '/queue', '/tables', '/qr-code', '/profile'};
 
   static int _lastIndex = 0;
 
   final int currentIndex;
   const BottomNav({super.key, required this.currentIndex});
 
-  static const _routes = ['/dashboard', '/queue', '/qr-code', '/profile'];
+  static const _routes = ['/dashboard', '/queue', '/tables', '/qr-code', '/profile'];
   static const _tabs = <(IconData, String)>[
     (LucideIcons.layoutDashboard, 'Dashboard'),
     (LucideIcons.clipboardList, 'Queue'),
+    (LucideIcons.armchair, 'Tables'),
     (LucideIcons.qrCode, 'QR Code'),
     (LucideIcons.userRound, 'Profile'),
   ];
 
+  static const int _tablesIndex = 2;
+
   @override
-  Widget build(BuildContext context) {
-    final from = _lastIndex;
-    _lastIndex = currentIndex;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(appAccountProvider);
+    // A table manager's work is the Tables tab, so it shows for them even while Table management is off.
+    final showTables = ref.watch(tableModeProvider) || currentIndex == _tablesIndex || (!account.isOwner && account.canManageTables);
+    // Staff see only the tabs of their jobs.
+    final visible = [
+      for (var i = 0; i < _tabs.length; i++)
+        if ((i != _tablesIndex || showTables) && account.allowsPage(_routes[i])) i,
+    ];
+    final position = visible.indexOf(currentIndex);
+    final from = _lastIndex.clamp(0, visible.length - 1);
+    _lastIndex = position;
 
     return Container(
       decoration: const BoxDecoration(
@@ -54,11 +71,11 @@ class BottomNav extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: LayoutBuilder(builder: (context, box) {
-              final tabWidth = box.maxWidth / _tabs.length;
+              final tabWidth = box.maxWidth / visible.length;
               return Stack(children: [
                 // Caramel indicator sliding to the active tab.
                 TweenAnimationBuilder<double>(
-                  tween: Tween(begin: from.toDouble(), end: currentIndex.toDouble()),
+                  tween: Tween(begin: from.toDouble(), end: position.toDouble()),
                   duration: const Duration(milliseconds: 380),
                   curve: Curves.easeOutBack,
                   builder: (_, x, _) => Positioned(
@@ -75,7 +92,7 @@ class BottomNav extends StatelessWidget {
                   ),
                 ),
                 Row(children: [
-                  for (var i = 0; i < _tabs.length; i++)
+                  for (final i in visible)
                     Expanded(
                       child: _NavItem(
                         icon: _tabs[i].$1,

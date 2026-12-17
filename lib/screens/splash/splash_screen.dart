@@ -54,7 +54,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
     // Plays the one-shot animation while the saved login is read.
     final animation = _introCtrl.forward().orCancel.catchError((_) {});
     final auth = await authRead;
-    if (mounted && auth.status == AuthStatus.authenticated) {
+    // Staff have no Dashboard, so only the owner's is loaded early.
+    if (mounted && auth.status == AuthStatus.authenticated && auth.account.isOwner) {
       ref.read(dashboardProvider);
     }
     await animation;

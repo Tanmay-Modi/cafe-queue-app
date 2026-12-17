@@ -6,6 +6,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/owner_notifications_provider.dart';
 import '../../providers/providers.dart';
 import '../../providers/queue_provider.dart';
+import '../../providers/tables_provider.dart';
 import 'account_suspended_screen.dart';
 
 /// Covers the whole app with the suspended screen while the account is suspended.
@@ -39,7 +40,7 @@ class AccountSuspensionGuard extends ConsumerWidget {
               reason: ref.watch(suspensionReasonProvider),
               support: support,
               onCheckAgain: () => _checkAccountStatus(ref),
-              onSignOut: () => ref.read(authProvider.notifier).logout(cleanupPushDevice: true, endServerSession: true),
+              onSignOut: () => ref.read(authProvider.notifier).logout(cleanupPushDevice: ref.read(appAccountProvider).isOwner, endServerSession: true),
             ),
           ),
       ],
@@ -49,9 +50,15 @@ class AccountSuspensionGuard extends ConsumerWidget {
   /// Returns a message when the account is still blocked or the server is unreachable.
   Future<String?> _checkAccountStatus(WidgetRef ref) async {
     try {
-      await ref.read(apiServiceProvider).getDashboard();
+      // Staff cannot open the Dashboard, so they check with the profile, which every account may read.
+      if (ref.read(appAccountProvider).isOwner) {
+        await ref.read(apiServiceProvider).getDashboard();
+      } else {
+        await ref.read(apiServiceProvider).getProfile();
+      }
       ref.invalidate(dashboardProvider);
       ref.invalidate(queueProvider);
+      ref.invalidate(tablesProvider);
       ref.invalidate(profileProvider);
       ref.invalidate(ownerUnreadCountProvider);
       ref.invalidate(ownerNotificationsProvider);

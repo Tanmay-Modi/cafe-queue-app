@@ -59,8 +59,11 @@ class _CafePushNotificationBridgeState
     }
   }
 
-  bool get _signedIn =>
-      ref.read(authProvider).valueOrNull?.status == AuthStatus.authenticated;
+  /// Push alerts go to the owner's phones only; staff phones are not registered with the server.
+  bool get _signedIn {
+    final auth = ref.read(authProvider).valueOrNull;
+    return auth?.status == AuthStatus.authenticated && auth!.account.isOwner;
+  }
 
   void _showUpdate(RemoteMessage message) {
     if (!_signedIn || message.data['kind'] != 'cafe_update') return;
@@ -113,8 +116,8 @@ class _CafePushNotificationBridgeState
   Widget build(BuildContext context) {
     ref.listen(authProvider, (previous, next) {
       final account = next.valueOrNull;
-      if (!_ready || account?.status != AuthStatus.authenticated) return;
-      if (previous?.valueOrNull?.cafeId != account?.cafeId) {
+      if (!_ready || account?.status != AuthStatus.authenticated || !account!.account.isOwner) return;
+      if (previous?.valueOrNull?.cafeId != account.cafeId) {
         unawaited(ref.read(cafePushNotificationProvider).registerDevice());
       }
       final pending = _pendingTap;

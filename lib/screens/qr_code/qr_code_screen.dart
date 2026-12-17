@@ -13,6 +13,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../config/app_theme.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/providers.dart';
 import '../../providers/queue_provider.dart';
 import '../widgets/qe_ui.dart';
@@ -155,7 +156,7 @@ class _QrCodeScreenState extends ConsumerState<QrCodeScreen> {
             data: (data) => _body(data, profile?.name ?? 'Cafe'),
           ),
         ),
-        bottomNavigationBar: BottomNav(currentIndex: 2),
+        bottomNavigationBar: BottomNav(currentIndex: 3),
       ),
     );
   }
@@ -165,6 +166,7 @@ class _QrCodeScreenState extends ConsumerState<QrCodeScreen> {
     final serverEnabled = data['queue_enabled'] == true || data['queue_enabled'] == 1;
     final queueEnabled = _queuePending ?? serverEnabled;
     final busy = _activeAction != null;
+    final isOwner = ref.watch(appAccountProvider).isOwner;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -174,9 +176,10 @@ class _QrCodeScreenState extends ConsumerState<QrCodeScreen> {
         Text('Share at your counter for instant waitlist signup.',
             style: AppTheme.sans(12, color: Colors.white.withValues(alpha: 0.7))),
         const SizedBox(height: 16),
+        // Opening and pausing the queue is a setting, so only the owner can flip it here.
         _AvailabilityBanner(
           enabled: queueEnabled,
-          onChanged: _queuePending == null ? _setQueueEnabled : null,
+          onChanged: _queuePending == null && isOwner ? _setQueueEnabled : null,
         ),
         const SizedBox(height: 16),
         _CardEntrance(
@@ -188,7 +191,7 @@ class _QrCodeScreenState extends ConsumerState<QrCodeScreen> {
               queueEnabled: queueEnabled,
               copied: _copied,
               onCopy: () => _copyLink(qrUrl),
-              onEnableQueue: _queuePending == null ? () => _setQueueEnabled(true) : null,
+              onEnableQueue: _queuePending == null && isOwner ? () => _setQueueEnabled(true) : null,
             ),
           ),
         ),

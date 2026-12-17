@@ -30,6 +30,12 @@ class QueueEntry {
   final DateTime? cancelledAt;
   final DateTime? noShowAt;
   final DateTime createdAt;
+  /// Tables the guest was called to or sits at; empty when none (or an older server).
+  final List<String> tableNames;
+  /// Times later guests were called before this waiting guest (today's list only).
+  final int passedCount;
+  /// True for the waiting big group whose turn is locked: free tables are kept for them.
+  final bool turnLocked;
 
   const QueueEntry({
     required this.id,
@@ -54,6 +60,9 @@ class QueueEntry {
     this.cancelledAt,
     this.noShowAt,
     required this.createdAt,
+    this.tableNames = const [],
+    this.passedCount = 0,
+    this.turnLocked = false,
   });
 
   factory QueueEntry.fromJson(Map<String, dynamic> json) => QueueEntry(
@@ -79,14 +88,20 @@ class QueueEntry {
     cancelledAt:           json['cancelled_at'] != null ? DateTime.parse(json['cancelled_at'] as String).toLocal() : null,
     noShowAt:              json['no_show_at'] != null ? DateTime.parse(json['no_show_at'] as String).toLocal() : null,
     createdAt:             json['created_at'] != null ? DateTime.parse(json['created_at'] as String).toLocal() : DateTime.now(),
+    tableNames:            [for (final name in json['table_names'] as List? ?? const []) name as String],
+    passedCount:           json['passed_count'] as int? ?? 0,
+    turnLocked:            json['turn_locked'] as bool? ?? false,
   );
 
   bool get isActive => ['waiting', 'next', 'called'].contains(status);
 
+  /// Called, but no table is held for them (with Table management: their table was taken meanwhile).
+  bool get isCalledWithoutTable => status == 'called' && tableNames.isEmpty;
+
   List<Object?> get _fields => [
         id, queueNumber, customerName, displayName, phone, partySize, status, source,
         position, estimatedWaitMinutes, groupsAhead, etaLow, etaHigh, etaSlower, canEdit, canUndoCall,
-        canRestore, calledAt, seatedAt, cancelledAt, noShowAt, createdAt,
+        canRestore, calledAt, seatedAt, cancelledAt, noShowAt, createdAt, tableNames.join(','), passedCount, turnLocked,
       ];
 
   /// Same values as another entry, so a background refresh that changed nothing skips the redraw.

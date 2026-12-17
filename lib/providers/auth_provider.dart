@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/app_account.dart';
 import 'account_status_provider.dart';
 import 'cafe_push_notification_provider.dart';
 import '../services/api_service.dart';
@@ -13,15 +14,18 @@ class AuthState {
   final AuthStatus status;
   final String? cafeName;
   final int? cafeId;
+  /// Who is signed in: the owner or a staff member and their jobs.
+  final AppAccount account;
 
   const AuthState({
     required this.status,
     this.cafeName,
     this.cafeId,
+    this.account = AppAccount.owner,
   });
 
-  const AuthState.unknown()         : status = AuthStatus.unknown,       cafeName = null, cafeId = null;
-  const AuthState.unauthenticated() : status = AuthStatus.unauthenticated, cafeName = null, cafeId = null;
+  const AuthState.unknown()         : status = AuthStatus.unknown,       cafeName = null, cafeId = null, account = AppAccount.owner;
+  const AuthState.unauthenticated() : status = AuthStatus.unauthenticated, cafeName = null, cafeId = null, account = AppAccount.owner;
 }
 
 class AuthNotifier extends AsyncNotifier<AuthState> {
@@ -35,10 +39,10 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
   Future<AuthState> _checkAuth() async {
     final storage = ref.read(storageServiceProvider);
     // Read together: each secure-storage read is a separate platform call.
-    final (token, cafeName, cafeId) =
-        await (storage.getToken(), storage.getCafeName(), storage.getCafeId()).wait;
+    final (token, cafeName, cafeId, account) =
+        await (storage.getToken(), storage.getCafeName(), storage.getCafeId(), storage.readAccount()).wait;
     if (token == null) return const AuthState.unauthenticated();
-    return AuthState(status: AuthStatus.authenticated, cafeName: cafeName, cafeId: cafeId);
+    return AuthState(status: AuthStatus.authenticated, cafeName: cafeName, cafeId: cafeId, account: account);
   }
 
   /// Signs in with the code sent to [phone]. The session lasts until sign-out.
@@ -72,16 +76,19 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     ref.read(suspensionReasonProvider.notifier).state = suspended ? ApiService.suspensionReason(data) : null;
     ref.read(supportDetailsProvider.notifier).state =
         (data['support'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final account = AppAccount.fromJson((data['account'] as Map?)?.cast<String, dynamic>());
     await ref.read(storageServiceProvider).saveAuth(
       token:    data['token'] as String,
       cafeId:   data['cafe_id'] as int,
       cafeName: data['cafe_name'] as String,
+      account:  account,
     );
     _invalidateCafeData();
     state = AsyncValue.data(AuthState(
       status:   AuthStatus.authenticated,
       cafeName: data['cafe_name'] as String,
       cafeId:   data['cafe_id'] as int,
+      account:  account,
     ));
   }
 
@@ -97,6 +104,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       ref.read(accountSuspendedProvider.notifier).state = false;
       ref.read(suspensionReasonProvider.notifier).state = null;
       ref.read(supportDetailsProvider.notifier).state = const {};
+      ref.read(lastKnownTableModeProvider.notifier).forget();
       state = const AsyncValue.data(AuthState.unauthenticated());
 
       String? token;
@@ -143,3 +151,6 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 }
 
 final authProvider = AsyncNotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+
+/// Who is signed in; the owner while nobody is (screens behind sign-in never see that case).
+final appAccountProvider = Provider<AppAccount>((ref) => ref.watch(authProvider.select((auth) => auth.valueOrNull?.account ?? AppAccount.owner)));
