@@ -9,6 +9,7 @@ import '../../../models/queue_entry.dart';
 import '../../../models/table_next_action.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/providers.dart';
+import '../../../providers/queue_provider.dart';
 import '../../widgets/qe_ui.dart';
 import 'table_sheets.dart';
 
@@ -62,8 +63,8 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
   /// Who is signed in decides the buttons: a table manager frees and moves, a queue manager calls.
   AppAccount get _account => ref.read(appAccountProvider);
 
-  /// Whose turn it is shows to whoever may call the guest; on a busy table, calling also frees it.
-  bool get _showsTurn => _account.canManageQueue && (_table.isFree || _account.canManageTables);
+  /// Whose turn it is shows only to someone with both jobs: a queue manager calls from the Queue tab.
+  bool get _showsTurn => _account.canManageQueue && _account.canManageTables;
 
   @override
   void initState() {
@@ -108,14 +109,19 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
     final buttons = account.isOwner ? _statusButtons() : _staffStatusButtons(account);
     if (buttons.isNotEmpty || _nextAction != null) return buttons;
     return [
-      Text(
-        _table.isFree ? '${_table.name} is free. The queue manager calls the next guest.' : 'Only the owner can change this table.',
-        style: AppTheme.sans(13, color: AppTheme.body).copyWith(height: 1.5),
-      ),
+      Text(_staffNoteWithoutButtons(account), style: AppTheme.sans(13, color: AppTheme.body).copyWith(height: 1.5)),
     ];
   }
 
-  /// Staff buttons: seating for both jobs, calling and walk-ins for the queue manager, freeing and moving for the table manager.
+  /// Why a staff member has no button here, and where that work is done.
+  String _staffNoteWithoutButtons(AppAccount account) {
+    if (_table.isBlocked || account.canManageTables) return 'Only the owner can change this table.';
+    if (_table.isFree) return '${_table.name} is free. Call a guest to it from the Queue tab.';
+    if (_table.isHeld) return 'Waiting for #${_table.heldForQueueNumber ?? '-'}. Seat them or mark no-show from the Queue tab.';
+    return 'The table manager frees this table when the guests leave.';
+  }
+
+  /// Staff buttons: only the table manager has them (walk-ins, seating, freeing, moving); a queue manager just looks.
   List<Widget> _staffStatusButtons(AppAccount account) {
     final buttons = <Widget>[];
     void add(Widget button) {
@@ -123,20 +129,25 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
       buttons.add(button);
     }
 
+    // A queue manager only looks at tables: calling, seating and no-show are on the Queue tab.
+    if (!account.canManageTables) return buttons;
     if (_table.isHeld) {
       final token = '#${_table.heldForQueueNumber ?? '-'}';
+      add(_heldGuestNote());
       add(QeButton(label: 'Seat $token', icon: LucideIcons.armchair, fullWidth: true, onPressed: () => _pick(TableAction.seatHeldGuest)));
       if (account.canManageQueue) {
         add(QeButton(label: 'No-show $token', icon: LucideIcons.userX, variant: QeVariant.secondary, fullWidth: true, onPressed: () => _pick(TableAction.noShowHeldGuest)));
       }
-      if (account.canManageTables) add(_changeTableButton());
+      add(_changeTableButton());
     } else if (_table.isFree) {
-      if (account.canManageQueue) {
-        add(QeButton(label: 'Seat Walk-in', icon: LucideIcons.armchair, variant: QeVariant.secondary, fullWidth: true, onPressed: () => _pick(TableAction.seatWalkIn)));
+      if (!account.canManageQueue) {
+        add(Text('${_table.name} is free. Seat a walk-in, or the queue manager calls the next guest.',
+            style: AppTheme.sans(13, color: AppTheme.body).copyWith(height: 1.5)));
       }
+      add(QeButton(label: 'Seat Walk-in', icon: LucideIcons.armchair, variant: QeVariant.secondary, fullWidth: true, onPressed: () => _pick(TableAction.seatWalkIn)));
     } else if (_table.isOccupied && account.canManageTables) {
       add(QeButton(
-        label: _table.isJoinedSitting ? 'Free all ${_table.joinedTables.length + 1} tables' : 'Just Free',
+        label: _table.isJoinedSitting ? 'Free ${_table.sittingGroupNames}' : 'Free',
         icon: LucideIcons.circleCheck,
         variant: QeVariant.secondary,
         fullWidth: true,
@@ -151,11 +162,7 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
     if (_table.isHeld) {
       final token = '#${_table.heldForQueueNumber ?? '-'}';
       return [
-        Text(
-            _table.isJoinedGroup
-                ? 'Waiting for $token to arrive at ${_table.sittingGroupNames}. Seat them when they sit down.'
-                : 'Waiting for $token to arrive. Seat them when they sit down.',
-            style: AppTheme.sans(13, color: AppTheme.body).copyWith(height: 1.5)),
+        _heldGuestNote(),
         const SizedBox(height: 12),
         QeButton(label: 'Seat $token', icon: LucideIcons.armchair, fullWidth: true, onPressed: () => _pick(TableAction.seatHeldGuest)),
         const SizedBox(height: 10),
@@ -189,7 +196,7 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
             style: AppTheme.sans(13, color: AppTheme.body).copyWith(height: 1.5)),
         const SizedBox(height: 12),
         QeButton(
-          label: 'Free all ${_table.joinedTables.length + 1} tables',
+          label: 'Free ${_table.sittingGroupNames}',
           icon: LucideIcons.circleCheck,
           variant: QeVariant.secondary,
           fullWidth: true,
@@ -202,7 +209,7 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
     if (_table.isOccupied) {
       return [
         QeButton(
-          label: 'Just Free',
+          label: 'Free',
           icon: LucideIcons.circleCheck,
           variant: QeVariant.secondary,
           fullWidth: true,
@@ -215,9 +222,25 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
     return [QeButton(label: 'Unblock Table', icon: LucideIcons.circleCheck, fullWidth: true, onPressed: () => _pick(TableAction.unblock))];
   }
 
+  /// "Waiting for #9 Desai · called 3 min ago. Seat them when they sit down." The call time comes from the line.
+  Widget _heldGuestNote() {
+    final entries = ref.read(queueProvider).valueOrNull ?? const <QueueEntry>[];
+    final calledAt = entries.where((e) => e.id == _table.heldForEntryId).firstOrNull?.calledAt;
+    final since = calledAt == null ? '' : ' · called ${_calledAgoLabel(calledAt)}';
+    final where = _table.isJoinedGroup ? ' at ${_table.sittingGroupNames}' : '';
+    return Text('Waiting for ${_table.guestLabel}$where$since. Seat them when they sit down.',
+        style: AppTheme.sans(13, color: AppTheme.body).copyWith(height: 1.5));
+  }
+
+  /// "just now" or "3 min ago".
+  static String _calledAgoLabel(DateTime calledAt) {
+    final minutes = DateTime.now().difference(calledAt).inMinutes;
+    return minutes < 1 ? 'just now' : '${sittingTimeLabel(minutes)} ago';
+  }
+
   /// Moves the guests here (with their joined tables) to other free tables.
   Widget _changeTableButton() => QeButton(
-        label: 'Change table',
+        label: 'Move',
         icon: LucideIcons.arrowRightLeft,
         variant: QeVariant.secondary,
         fullWidth: true,
@@ -250,7 +273,7 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
         ],
       ]);
 
-  /// Whose turn the table is, with one big button and "Give to someone else".
+  /// Whose turn the table is, with one big button and "Other guest".
   Widget _nextActionSection() => FutureBuilder<TableNextAction>(
         future: _nextAction,
         builder: (context, snapshot) {
@@ -286,7 +309,7 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
 String guestLabel(int queueNumber, String? name) => name == null || name.isEmpty ? '#$queueNumber' : '#$queueNumber $name';
 
 /// The turn part of a table's card: the guest, the seats ready for a big group, one big button
-/// (call, keep, or call to joined tables) and "Give to someone else".
+/// (call, keep, or call to joined tables) and "Other guest".
 class TableTurnPanel extends StatelessWidget {
   final TableNextAction next;
   final String tableName;
@@ -361,7 +384,7 @@ class TableTurnPanel extends StatelessWidget {
         ),
       ],
       const SizedBox(height: 8),
-      QeButton(label: 'Give to someone else', variant: QeVariant.secondary, size: QeSize.md, fullWidth: true, onPressed: onGiveToOther),
+      QeButton(label: 'Other guest', variant: QeVariant.secondary, size: QeSize.md, fullWidth: true, onPressed: onGiveToOther),
     ]);
   }
 

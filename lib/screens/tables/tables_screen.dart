@@ -54,7 +54,11 @@ class _TablesScreenState extends ConsumerState<TablesScreen> with WidgetsBinding
       backgroundColor: AppTheme.cream,
       appBar: QePageHeader(
         title: 'Tables',
-        subtitle: account.canManageQueue ? 'Table free? Tap it. We tell you who is next.' : 'Guests left? Tap the table and free it.',
+        subtitle: account.canManageQueue && account.canManageTables
+            ? 'Table free? Tap it. We tell you who is next.'
+            : account.canManageTables
+                ? 'Seat walk-ins, and free tables when guests leave.'
+                : 'See which tables are free. Call guests from the Queue tab.',
         showBack: false,
         titleSize: 22,
         actions: [
@@ -216,7 +220,7 @@ class _TablesScreenState extends ConsumerState<TablesScreen> with WidgetsBinding
     }
   }
 
-  /// "Give to someone else": the owner ticks the tables for the chosen guest (the tapped one plus the
+  /// "Other guest": the owner ticks the tables for the chosen guest (the tapped one plus the
   /// suggested fewest free tables), then the guest is called to exactly those, with the undo bar.
   /// An occupied tapped table is freed first.
   Future<void> _giveTableWithPickedTables(CafeTable table, TableGuestChoice guest) async {

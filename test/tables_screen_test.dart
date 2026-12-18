@@ -214,7 +214,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Remove'), findsNothing, reason: 'A table with guests cannot be removed.');
     expect(find.text('Nobody is waiting in line.'), findsOneWidget);
-    await tester.tap(find.text('Just Free'));
+    await tester.tap(find.widgetWithText(QeButton, 'Free'));
     await tester.pumpAndSettle();
 
     expect(api.calls, ['free 2']);
@@ -234,8 +234,8 @@ void main() {
     await tester.tap(find.text('T1'));
     await tester.pumpAndSettle();
     expect(find.text('One group sits at T1 + T2 + T3. They leave together, so all 3 tables are freed.'), findsOneWidget);
-    expect(find.text('Just Free'), findsNothing);
-    await tester.tap(find.text('Free all 3 tables'));
+    expect(find.widgetWithText(QeButton, 'Free'), findsNothing);
+    await tester.tap(find.text('Free T1 + T2 + T3'));
     await tester.pumpAndSettle();
 
     expect(api.calls, ['free 1'], reason: 'One request; the server frees the group.');
@@ -255,7 +255,7 @@ void main() {
     await tester.tap(find.text('T1'));
     await tester.pumpAndSettle();
     expect(find.textContaining(RegExp(r'Held for #18 · with T2 \+ T3', caseSensitive: false)), findsOneWidget);
-    expect(find.text('Waiting for #18 to arrive at T1 + T2 + T3. Seat them when they sit down.'), findsOneWidget);
+    expect(find.text('Waiting for #18 at T1 + T2 + T3. Seat them when they sit down.'), findsOneWidget);
   });
 
   test('the guest at a table is read; a walk-in or an older server means none', () {
@@ -437,7 +437,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('give to someone else lists the line; a fitting row is chosen by tapping it, a too-big one is not', (tester) async {
+  testWidgets('other guest lists the line; a fitting row is chosen by tapping it, a too-big one is not', (tester) async {
     final api = _TablesApi(const [CafeTable(id: 3, name: 'T3', seats: 4, status: 'free')])
       ..nextAction = const TableNextAction(
         action: 'keep',
@@ -451,7 +451,7 @@ void main() {
 
     await tester.tap(find.text('T3'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Give to someone else'));
+    await tester.tap(find.text('Other guest'));
     await tester.pumpAndSettle();
     expect(find.text('Too big'), findsOneWidget);
     await tester.tap(find.descendant(of: find.byType(GiveTableSheet), matching: find.text('#2')));
@@ -468,7 +468,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('give to someone else offers a big group when free tables joined seat them', (tester) async {
+  testWidgets('other guest offers a big group when free tables joined seat them', (tester) async {
     final api = _TablesApi(const [
       CafeTable(id: 1, name: 'T1', seats: 4, status: 'free'),
       CafeTable(id: 2, name: 'T2', seats: 4, status: 'free'),
@@ -486,7 +486,7 @@ void main() {
 
     await tester.tap(find.text('T1'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Give to someone else'));
+    await tester.tap(find.text('Other guest'));
     await tester.pumpAndSettle();
     expect(find.text('10 guests · joins free tables'), findsOneWidget);
     expect(find.text('Too big'), findsOneWidget, reason: '14 is more than the 12 free seats.');
@@ -499,7 +499,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('give to someone else lets the owner tick tables; a kept table is warned and an occupied one is freed first', (tester) async {
+  testWidgets('other guest lets the owner tick tables; a kept table is warned and an occupied one is freed first', (tester) async {
     final api = _TablesApi(const [
       CafeTable(id: 2, name: 'T2', seats: 4, status: 'occupied', partySize: 4, occupiedMinutes: 40),
       CafeTable(id: 5, name: 'T5', seats: 5, status: 'free'),
@@ -518,7 +518,7 @@ void main() {
 
     await tester.tap(find.text('T2'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Give to someone else'));
+    await tester.tap(find.text('Other guest'));
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byType(GiveTableSheet), matching: find.text('#43')));
     await tester.pumpAndSettle();
@@ -574,7 +574,7 @@ void main() {
 
     await tester.tap(find.text('T3'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Change table'));
+    await tester.tap(find.text('Move'));
     await tester.pumpAndSettle();
 
     expect(find.text('Move #40'), findsOneWidget);
@@ -618,14 +618,14 @@ void main() {
     for (final name in ['T5', 'T9']) {
       await tester.tap(find.text(name));
       await tester.pumpAndSettle();
-      expect(find.text('Change table'), findsNothing, reason: '$name has nobody to move.');
+      expect(find.text('Move'), findsNothing, reason: '$name has nobody to move.');
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
     }
 
     await tester.tap(find.text('T1'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Change table'));
+    await tester.tap(find.text('Move'));
     await tester.pumpAndSettle();
     expect(inSheet('Now'), findsNWidgets(2), reason: 'The whole group moves.');
     await tester.tap(inSheet('T2'));

@@ -177,7 +177,7 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
         if (!canManageQueue && entry.status == 'called') ...[
           const SizedBox(height: 16),
           QeButton(
-            label: 'Mark as Seated',
+            label: 'Seat',
             icon: LucideIcons.checkCircle2,
             variant: QeVariant.caramel,
             fullWidth: true,
@@ -359,7 +359,7 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
 
   // ── Actions card ───────────────────────────────────────────────────────────
 
-  /// Call for waiting/next, Seat only once called (server rule); No Show, Cancel and Edit while in line;
+  /// Call for waiting/next, Seat only once called (server rule); No-show, Cancel and Edit while in line;
   /// Skip for waiting/next.
   Widget _actionsCard(QueueEntry entry) {
     final notifier = ref.read(queueProvider.notifier);
@@ -377,16 +377,16 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
           onPressed: () => _editDetails(entry),
         ),
       QeButton(
-        label: 'No Show',
+        label: 'No-show',
         icon: LucideIcons.userX,
         iconColor: const Color(0xFF7C3AED),
         variant: QeVariant.secondary,
         size: QeSize.sm,
         fullWidth: true,
         onPressed: () => _confirmThen(
-          title: 'Mark Guest as No Show?',
+          title: 'Mark Guest as No-show?',
           message: '${entry.displayName} ($token) will be recorded as a no show.',
-          confirmLabel: 'Mark No Show',
+          confirmLabel: 'Mark No-show',
           action: () => _doUndoableAction(
             action: () => notifier.noShow(entry.id),
             undo: () => notifier.restore(entry.id),
@@ -422,14 +422,14 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         QeButton(
-          label: 'Call Customer',
+          label: 'Call',
           icon: LucideIcons.phoneCall,
           fullWidth: true,
           onPressed: inLine ? () => _callGuest(entry) : null,
         ),
         const SizedBox(height: 10),
         QeButton(
-          label: 'Mark as Seated',
+          label: 'Seat',
           icon: LucideIcons.checkCircle2,
           variant: QeVariant.caramel,
           fullWidth: true,

@@ -255,7 +255,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
     );
     // A normal sign-out also stops push alerts to this phone and ends the session on every phone.
     if (confirmed && mounted) {
-      await ref.read(authProvider.notifier).logout(cleanupPushDevice: ref.read(appAccountProvider).isOwner, endServerSession: true);
+      await ref.read(authProvider.notifier).logout(cleanupPushDevice: ref.read(appAccountProvider).getsPushAlerts, endServerSession: true);
     }
   }
 
@@ -311,9 +311,9 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
               _ProfileCard(
                 title: 'You',
                 child: Column(children: [
-                  _InfoRow(icon: LucideIcons.userRound, label: 'Name', value: account.name, onEdit: null, first: true),
-                  _InfoRow(icon: LucideIcons.briefcase, label: 'Your job', value: account.jobLabel, onEdit: null),
-                  _InfoRow(icon: LucideIcons.store, label: 'Cafe', value: profile.name, onEdit: null, last: true),
+                  _InfoRow(icon: LucideIcons.userRound, label: 'Name', value: account.name, onEdit: null, showEdit: false, first: true),
+                  _InfoRow(icon: LucideIcons.briefcase, label: 'Your job', value: account.jobLabel, onEdit: null, showEdit: false),
+                  _InfoRow(icon: LucideIcons.store, label: 'Cafe', value: profile.name, onEdit: null, showEdit: false, last: true),
                 ]),
               ),
               const SizedBox(height: 16),
@@ -640,6 +640,9 @@ class _InfoRow extends StatelessWidget {
   final String? value;
   final String? placeholder;
   final VoidCallback? onEdit;
+
+  /// False for rows the user can never change (staff); then no Edit is drawn at all.
+  final bool showEdit;
   final bool first;
   final bool last;
 
@@ -648,6 +651,7 @@ class _InfoRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onEdit,
+    this.showEdit = true,
     this.placeholder,
     this.first = false,
     this.last = false,
@@ -673,29 +677,31 @@ class _InfoRow extends StatelessWidget {
             ),
           ]),
         ),
-        const SizedBox(width: 10),
-        Semantics(
-          button: true,
-          label: 'Edit $label',
-          excludeSemantics: true,
-          child: Opacity(
-            opacity: onEdit == null ? 0.5 : 1,
-            child: QePressable(
-              scale: 0.92,
-              onTap: onEdit,
-              child: Container(
-                height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(LucideIcons.pencil, size: 12, color: AppTheme.brown),
-                  const SizedBox(width: 4),
-                  Text('Edit', style: AppTheme.sans(11.5, weight: FontWeight.w700, color: AppTheme.brown)),
-                ]),
+        if (showEdit) ...[
+          const SizedBox(width: 10),
+          Semantics(
+            button: true,
+            label: 'Edit $label',
+            excludeSemantics: true,
+            child: Opacity(
+              opacity: onEdit == null ? 0.5 : 1,
+              child: QePressable(
+                scale: 0.92,
+                onTap: onEdit,
+                child: Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(LucideIcons.pencil, size: 12, color: AppTheme.brown),
+                    const SizedBox(width: 4),
+                    Text('Edit', style: AppTheme.sans(11.5, weight: FontWeight.w700, color: AppTheme.brown)),
+                  ]),
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ]),
     );
   }

@@ -8,6 +8,10 @@ class AppAccount {
 
   const AppAccount({required this.isOwner, required this.name, required this.canManageQueue, required this.canManageTables});
 
+  /// Whether this phone registers for pushes: the owner (admin news, free tables) and staff who
+  /// call guests ("T2 is free"). A table-only staff phone gets none.
+  bool get getsPushAlerts => isOwner || canManageQueue;
+
   /// Sessions saved before staff accounts existed are always the owner's.
   static const owner = AppAccount(isOwner: true, name: '', canManageQueue: true, canManageTables: true);
 

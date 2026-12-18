@@ -17,6 +17,7 @@ import '../widgets/live_refresh.dart';
 import '../widgets/qe_ui.dart';
 import '../widgets/shared.dart';
 import '../widgets/undo_snack_bar.dart';
+import 'widgets/ready_tables_panel.dart';
 import 'widgets/queue_list_skeleton.dart';
 
 /// Filter pills of the queue list. Active (the default) is everyone still in the queue: waiting, next and
@@ -45,15 +46,16 @@ enum QueueFilter {
 /// The queue list's filter. Kept while switching tabs; the Dashboard cards set it before opening the list.
 final queueFilterProvider = StateProvider<QueueFilter>((ref) => QueueFilter.active);
 
-/// Calls [entry] (no confirm) and offers Undo for the server's undo window. Shared with the Dashboard.
-/// When the cafe has free tables, the owner first picks the table(s) to keep for the guest.
+/// Calls [entry] and offers Undo for the server's undo window. Shared with the Dashboard and the
+/// Ready tables panel. When the cafe has free tables, the table(s) are picked first; the suggested ones
+/// ([preselectedTableIds], else the best fit) are ticked already.
 /// Notifiers are read first: the calling card may be gone by the time Undo is tapped.
-Future<void> callGuestWithUndo(BuildContext context, WidgetRef ref, QueueEntry entry) async {
+Future<void> callGuestWithUndo(BuildContext context, WidgetRef ref, QueueEntry entry, {Set<int>? preselectedTableIds}) async {
   final messenger = ScaffoldMessenger.of(context);
   final queue = ref.read(queueProvider.notifier);
   // Only the owner has the Dashboard; reading it for staff would ask the server for a page they cannot open.
   final dashboard = ref.read(appAccountProvider).isOwner ? ref.read(dashboardProvider.notifier) : null;
-  final tableIds = await pickTablesForCall(context, ref, entry);
+  final tableIds = await pickTablesForCall(context, ref, entry, preselectedTableIds: preselectedTableIds);
   if (tableIds == null) return;
 
   final QueueActionResult result;
@@ -111,16 +113,22 @@ class _TodayQueueScreenState extends ConsumerState<TodayQueueScreen>
   _Sort _sort = _Sort.queueOrder;
   int _minute = DateTime.now().minute;
 
-  /// Re-reads the list in the background; an error view keeps its own retry.
-  /// Also redraws once a minute so "Waiting 12 min" keeps counting.
+  /// Re-reads the list (and the tables, for the Ready tables panel) in the background; an error view keeps
+  /// its own retry. Also redraws once a minute so "Waiting 12 min" keeps counting.
   @override
   void liveRefresh() {
     if (ref.read(queueProvider).hasValue) {
       ref.read(queueProvider.notifier).silentRefresh();
     }
+    if (_showsReadyTables && ref.read(tablesProvider).hasValue) {
+      ref.read(tablesProvider.notifier).silentRefresh();
+    }
     final now = DateTime.now().minute;
     if (now != _minute) setState(() => _minute = now);
   }
+
+  /// The Ready tables panel is for whoever calls guests, when the cafe uses tables.
+  bool get _showsReadyTables => ref.read(appAccountProvider).canManageQueue && ref.read(tableModeProvider);
 
   @override
   void dispose() {
@@ -285,6 +293,7 @@ class _TodayQueueScreenState extends ConsumerState<TodayQueueScreen>
             called: counts[QueueFilter.called]!,
             seated: counts[QueueFilter.seated]!,
           ),
+          if (ref.watch(appAccountProvider).canManageQueue && ref.watch(tableModeProvider)) const ReadyTablesPanel(),
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOut,
@@ -736,7 +745,7 @@ class _QueueCardState extends ConsumerState<_QueueCard> {
         child: Row(children: [
           if (_canCall)
             QeButton(
-              label: 'Call Customer',
+              label: 'Call',
               size: QeSize.sm,
               icon: LucideIcons.phoneCall,
               loading: _busy,
@@ -744,7 +753,7 @@ class _QueueCardState extends ConsumerState<_QueueCard> {
             )
           else
             QeButton(
-              label: 'Mark Seated',
+              label: 'Seat',
               variant: QeVariant.caramel,
               size: QeSize.sm,
               icon: LucideIcons.armchair,

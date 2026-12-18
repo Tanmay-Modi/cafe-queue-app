@@ -174,8 +174,8 @@ void main() {
     testWidgets('No Show on the details page shows the 8-second undo bar; UNDO restores the guest', (tester) async {
       final api = await _pumpDetail(tester, _buildEntry({'status': 'next'}));
 
-      await _pressButton(tester, 'No Show');
-      tester.widget<QeButton>(find.ancestor(of: find.text('Mark No Show'), matching: find.byType(QeButton)).last).onPressed!();
+      await _pressButton(tester, 'No-show');
+      tester.widget<QeButton>(find.ancestor(of: find.text('Mark No-show'), matching: find.byType(QeButton)).last).onPressed!();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 

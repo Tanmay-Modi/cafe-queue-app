@@ -74,7 +74,7 @@ class StaffScreen extends ConsumerWidget {
             ],
             const SizedBox(height: 6),
             Text(
-              'Queue manager: adds and calls guests, gives tables.\nTable manager: frees tables and moves guests.\nBoth can seat a guest.',
+              'Queue manager: adds guests and calls them to a table.\nTable manager: seats walk-ins, frees and moves tables.\nGive both jobs to someone who does everything.',
               style: AppTheme.sans(12.5, color: AppTheme.muted).copyWith(height: 1.5),
             ),
           ],
@@ -257,7 +257,7 @@ class _StaffFormSheetState extends ConsumerState<StaffFormSheet> {
             _JobChoice(
               icon: LucideIcons.clipboardList,
               title: 'Queue manager',
-              detail: 'Adds and calls guests, gives tables. Usually at the door.',
+              detail: 'Usually at the door. Adds guests, calls them to a table and marks no-shows. Sees the tables but does not change them.',
               selected: _queue,
               onTap: () => setState(() => _queue = !_queue),
             ),
@@ -265,7 +265,7 @@ class _StaffFormSheetState extends ConsumerState<StaffFormSheet> {
             _JobChoice(
               icon: LucideIcons.armchair,
               title: 'Table manager',
-              detail: 'Frees tables and moves guests. Usually inside.',
+              detail: 'Usually inside. Seats walk-ins and called guests, frees tables when guests leave, and moves guests.',
               selected: _tables,
               onTap: () => setState(() => _tables = !_tables),
             ),

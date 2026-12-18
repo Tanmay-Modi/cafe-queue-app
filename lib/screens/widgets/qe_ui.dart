@@ -280,7 +280,7 @@ class QeStatusBadge extends StatelessWidget {
         'called' => 'Called',
         'seated' => 'Seated',
         'cancelled' => 'Cancelled',
-        'no_show' => 'No Show',
+        'no_show' => 'No-show',
         'skipped' => 'Skipped',
         _ => status,
       };

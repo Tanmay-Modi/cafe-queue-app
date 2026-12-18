@@ -10,8 +10,10 @@ import '../../providers/auth_provider.dart';
 import '../../providers/cafe_push_notification_provider.dart';
 import '../../providers/owner_notifications_provider.dart';
 import '../../providers/queue_provider.dart';
+import '../../providers/tables_provider.dart';
 import '../../services/cafe_push_notification_service.dart';
 import 'widgets/in_app_notification_banner.dart';
+import 'widgets/table_alert_cleaner.dart';
 
 class CafePushNotificationBridge extends ConsumerStatefulWidget {
   const CafePushNotificationBridge({
@@ -27,6 +29,9 @@ class CafePushNotificationBridge extends ConsumerStatefulWidget {
   ConsumerState<CafePushNotificationBridge> createState() =>
       _CafePushNotificationBridgeState();
 }
+
+/// The push data kind of "T2 is free" (see the server's CafePushMessageService).
+const _tableFreedKind = 'table_freed';
 
 class _CafePushNotificationBridgeState
     extends ConsumerState<CafePushNotificationBridge> {
@@ -49,7 +54,7 @@ class _CafePushNotificationBridgeState
       _ready = true;
       _foreground = FirebaseMessaging.onMessage.listen(_showUpdate);
       _opened = FirebaseMessaging.onMessageOpenedApp.listen(_handleTap);
-      if (_signedIn) {
+      if (_getsPushes) {
         unawaited(ref.read(cafePushNotificationProvider).registerDevice());
       }
       final initial = await messaging.getInitialMessage();
@@ -59,13 +64,23 @@ class _CafePushNotificationBridgeState
     }
   }
 
-  /// Push alerts go to the owner's phones only; staff phones are not registered with the server.
+  /// Admin news goes to the owner's phones only.
   bool get _signedIn {
     final auth = ref.read(authProvider).valueOrNull;
     return auth?.status == AuthStatus.authenticated && auth!.account.isOwner;
   }
 
+  /// Phones that register for pushes: the owner's, and staff who call guests ("T2 is free").
+  bool get _getsPushes {
+    final auth = ref.read(authProvider).valueOrNull;
+    return auth?.status == AuthStatus.authenticated && auth!.account.getsPushAlerts;
+  }
+
   void _showUpdate(RemoteMessage message) {
+    if (message.data['kind'] == _tableFreedKind) {
+      _refreshReadyTables();
+      return;
+    }
     if (!_signedIn || message.data['kind'] != 'cafe_update') return;
     ref.invalidate(ownerUnreadCountProvider);
     ref.invalidate(ownerNotificationsProvider);
@@ -92,7 +107,24 @@ class _CafePushNotificationBridgeState
     await ref.read(dashboardProvider.notifier).silentRefresh();
   }
 
+  /// "T2 is free" while the app is open: the Ready tables panel refreshes, and clicks and vibrates
+  /// itself when the new table shows up, so no banner is needed.
+  void _refreshReadyTables() {
+    if (!_getsPushes) return;
+    unawaited(ref.read(tablesProvider.notifier).silentRefresh());
+    unawaited(ref.read(queueProvider.notifier).silentRefresh());
+  }
+
   void _handleTap(RemoteMessage message) {
+    if (message.data['kind'] == _tableFreedKind) {
+      if (ref.read(authProvider).isLoading) {
+        _pendingTap = message;
+      } else if (_getsPushes) {
+        ref.read(routerProvider).go('/queue');
+        _refreshReadyTables();
+      }
+      return;
+    }
     if (message.data['kind'] != 'cafe_update') return;
     if (ref.read(authProvider).isLoading) {
       _pendingTap = message;
@@ -116,7 +148,7 @@ class _CafePushNotificationBridgeState
   Widget build(BuildContext context) {
     ref.listen(authProvider, (previous, next) {
       final account = next.valueOrNull;
-      if (!_ready || account?.status != AuthStatus.authenticated || !account!.account.isOwner) return;
+      if (!_ready || account?.status != AuthStatus.authenticated || !account!.account.getsPushAlerts) return;
       if (previous?.valueOrNull?.cafeId != account.cafeId) {
         unawaited(ref.read(cafePushNotificationProvider).registerDevice());
       }
@@ -124,7 +156,7 @@ class _CafePushNotificationBridgeState
       _pendingTap = null;
       if (pending != null) _handleTap(pending);
     });
-    return widget.child;
+    return TableAlertCleaner(child: widget.child);
   }
 
   @override

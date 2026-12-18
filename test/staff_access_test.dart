@@ -1,11 +1,16 @@
 import 'package:cafe_queue_app/models/app_account.dart';
+import 'package:cafe_queue_app/models/cafe_profile.dart';
 import 'package:cafe_queue_app/models/cafe_settings.dart';
 import 'package:cafe_queue_app/models/cafe_table.dart';
+import 'package:cafe_queue_app/models/queue_action_result.dart';
 import 'package:cafe_queue_app/models/queue_entry.dart';
 import 'package:cafe_queue_app/models/staff_member.dart';
 import 'package:cafe_queue_app/models/table_next_action.dart';
 import 'package:cafe_queue_app/providers/auth_provider.dart';
 import 'package:cafe_queue_app/providers/providers.dart';
+import 'package:cafe_queue_app/providers/queue_provider.dart';
+import 'package:cafe_queue_app/screens/profile/profile_screen.dart';
+import 'package:cafe_queue_app/screens/queue/today_queue_screen.dart';
 import 'package:cafe_queue_app/screens/staff/staff_screen.dart';
 import 'package:cafe_queue_app/screens/tables/tables_screen.dart';
 import 'package:cafe_queue_app/screens/widgets/qe_ui.dart';
@@ -27,6 +32,8 @@ class _StaffApi implements ApiService {
     CafeTable(id: 3, name: 'T3', seats: 4, status: 'held', partySize: 2, heldForEntryId: 9, heldForQueueNumber: 9),
   ];
   List<StaffMember> staff = [];
+  List<QueueEntry> queue = const [];
+  TableNextAction nextAction = const TableNextAction(action: 'none');
   final calls = <String>[];
   int nextActionLoads = 0;
 
@@ -34,7 +41,7 @@ class _StaffApi implements ApiService {
   Future<List<CafeTable>> getTables() async => tables;
 
   @override
-  Future<List<QueueEntry>> getTodayQueue() async => const [];
+  Future<List<QueueEntry>> getTodayQueue() async => queue;
 
   @override
   Future<CafeSettings> getSettings() async => CafeSettings(
@@ -44,7 +51,33 @@ class _StaffApi implements ApiService {
   @override
   Future<TableNextAction> getTableNextAction(int tableId) async {
     nextActionLoads++;
-    return const TableNextAction(action: 'none');
+    return tables.firstWhere((t) => t.id == tableId).isFree ? nextAction : const TableNextAction(action: 'none');
+  }
+
+  @override
+  Future<CafeTable> keepTableForGuest(int tableId, int queueEntryId) async {
+    calls.add('keep table $tableId for guest $queueEntryId');
+    final kept = tables.firstWhere((t) => t.id == tableId);
+    return CafeTable(id: kept.id, name: kept.name, seats: kept.seats, status: 'free', keptForEntryId: queueEntryId);
+  }
+
+  @override
+  Future<({CafeTable table, QueueActionResult call})> giveTableToGuest(int tableId, int queueEntryId) async {
+    calls.add('give table $tableId to guest $queueEntryId');
+    final call = await callCustomer(queueEntryId, tableIds: [tableId]);
+    calls.removeLast();
+    return (table: tables.firstWhere((t) => t.id == tableId), call: call);
+  }
+
+  @override
+  Future<QueueActionResult> callCustomer(int id, {List<int> tableIds = const []}) async {
+    calls.add('call $id to $tableIds');
+    final names = [for (final t in tables) if (tableIds.contains(t.id)) t.name];
+    tables = [for (final t in tables) tableIds.contains(t.id) ? CafeTable(id: t.id, name: t.name, seats: t.seats, status: 'held') : t];
+    final guest = queue.firstWhere((e) => e.id == id);
+    final called = QueueEntry.fromJson({..._guestJsonFor(guest), 'status': 'called', 'table_names': names});
+    queue = [for (final e in queue) e.id == id ? called : e];
+    return QueueActionResult(entry: called);
   }
 
   @override
@@ -72,6 +105,78 @@ class _StaffApi implements ApiService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Guest #14 Asha, 2 guests, waiting.
+const _guestJson = <String, dynamic>{
+  'id': 7, 'queue_number': 14, 'customer_name': 'Asha', 'phone': '9876543210', 'party_size': 2, 'status': 'waiting',
+  'created_at': '2026-12-18T09:00:00Z',
+};
+
+/// Guest #15 Ravi Shah, 2 guests, waiting after Asha.
+final _secondGuestJson = <String, dynamic>{..._guestJson, 'id': 8, 'queue_number': 15, 'customer_name': 'Ravi Shah', 'phone': '9876543211'};
+
+Map<String, dynamic> _guestJsonFor(QueueEntry e) => e.id == 7 ? _guestJson : _secondGuestJson;
+
+/// The server suggests Asha for every free table (it does not know about the other rows).
+final _ashaForEveryTable = TableNextAction.fromJson({
+  'action': 'call',
+  'guest': {'queue_entry_id': 7, 'queue_number': 14, 'customer_name': 'Asha', 'party_size': 2},
+});
+
+/// The Queue tab with T1 free while Asha's turn is locked: the server says keep T1 for her (4 of 9 seats).
+Future<_StaffApi> _pumpQueueWithKeepTable(WidgetTester tester, {required bool alreadyKept}) async {
+  final api = _StaffApi()
+    ..tables = [CafeTable(id: 1, name: 'T1', seats: 4, status: 'free', keptForEntryId: alreadyKept ? 7 : null)]
+    ..queue = [QueueEntry.fromJson(_guestJson)]
+    ..nextAction = TableNextAction.fromJson({
+      'action': 'keep',
+      'guest': {'queue_entry_id': 7, 'queue_number': 14, 'customer_name': 'Asha', 'party_size': 2},
+      'seats_ready': 4,
+      'seats_needed': 9,
+    });
+  final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const TodayQueueScreen())]);
+  AppSnackBar.attachRouter(router);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      apiServiceProvider.overrideWithValue(api),
+      appAccountProvider.overrideWithValue(_queueManager),
+      tableModeProvider.overrideWithValue(true),
+    ],
+    child: MaterialApp.router(routerConfig: router),
+  ));
+  await tester.pumpAndSettle();
+  return api;
+}
+
+/// The Queue tab for a queue manager with two free tables (T1 and T5) and Asha and Ravi waiting.
+Future<_StaffApi> _pumpQueueWithTwoFreeTables(WidgetTester tester) async {
+  final api = _StaffApi()
+    ..tables = const [
+      CafeTable(id: 1, name: 'T1', seats: 4, status: 'free'),
+      CafeTable(id: 2, name: 'T2', seats: 4, status: 'occupied', partySize: 2, occupiedMinutes: 30),
+      CafeTable(id: 5, name: 'T5', seats: 2, status: 'free'),
+    ]
+    ..queue = [QueueEntry.fromJson(_guestJson), QueueEntry.fromJson(_secondGuestJson)]
+    ..nextAction = _ashaForEveryTable;
+  final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const TodayQueueScreen())]);
+  AppSnackBar.attachRouter(router);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      apiServiceProvider.overrideWithValue(api),
+      appAccountProvider.overrideWithValue(_queueManager),
+      tableModeProvider.overrideWithValue(true),
+    ],
+    child: MaterialApp.router(routerConfig: router),
+  ));
+  await tester.pumpAndSettle();
+  return api;
+}
+
+/// Ends the screen's live refresh timers before the test ends.
+Future<void> _closeScreen(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 30));
 }
 
 const _queueManager = AppAccount(isOwner: false, name: 'Meena', canManageQueue: true, canManageTables: false);
@@ -142,7 +247,7 @@ void main() {
     expect(await _tabLabels(tester, _tableManager), ['Tables', 'Profile']);
   });
 
-  testWidgets('a table manager frees and moves tables, but never calls guests or changes the setup', (tester) async {
+  testWidgets('a table manager seats walk-ins, frees and moves tables, but never calls guests or changes the setup', (tester) async {
     final api = _StaffApi();
     await _pumpTables(tester, api, _tableManager);
     expect(find.byTooltip('Add table'), findsNothing);
@@ -151,8 +256,8 @@ void main() {
 
     await tester.tap(find.text('T2'));
     await tester.pumpAndSettle();
-    expect(find.text('Just Free'), findsOneWidget);
-    expect(find.text('Change table'), findsOneWidget);
+    expect(find.widgetWithText(QeButton, 'Free'), findsOneWidget);
+    expect(find.text('Move'), findsOneWidget);
     expect(find.text('Edit'), findsNothing);
     expect(api.nextActionLoads, 0, reason: 'Whose turn it is belongs to the queue manager.');
     await tester.tapAt(const Offset(10, 10));
@@ -160,8 +265,8 @@ void main() {
 
     await tester.tap(find.text('T1'));
     await tester.pumpAndSettle();
-    expect(find.text('T1 is free. The queue manager calls the next guest.'), findsOneWidget);
-    expect(find.text('Seat Walk-in'), findsNothing);
+    expect(find.text('T1 is free. Seat a walk-in, or the queue manager calls the next guest.'), findsOneWidget);
+    expect(find.text('Seat Walk-in'), findsOneWidget);
     expect(find.text('Block Table'), findsNothing);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
@@ -172,32 +277,97 @@ void main() {
     expect(find.text('No-show #9'), findsNothing);
   });
 
-  testWidgets('a queue manager calls and seats walk-ins, but never frees or moves tables', (tester) async {
+  testWidgets('a queue manager only looks at tables: no walk-in, free, move, call or no-show there', (tester) async {
     final api = _StaffApi();
     await _pumpTables(tester, api, _queueManager);
     expect(find.text('Open queue'), findsOneWidget);
 
     await tester.tap(find.text('T2'));
     await tester.pumpAndSettle();
-    expect(find.text('Just Free'), findsNothing);
-    expect(find.text('Change table'), findsNothing);
-    expect(find.text('Only the owner can change this table.'), findsOneWidget);
-    expect(api.nextActionLoads, 0, reason: 'Calling to a busy table would free it, which is the table manager\'s job.');
+    expect(find.widgetWithText(QeButton, 'Free'), findsNothing);
+    expect(find.text('Move'), findsNothing);
+    expect(find.text('The table manager frees this table when the guests leave.'), findsOneWidget);
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('T1'));
     await tester.pumpAndSettle();
-    expect(find.text('Seat Walk-in'), findsOneWidget);
+    expect(find.text('T1 is free. Call a guest to it from the Queue tab.'), findsOneWidget);
+    expect(find.text('Seat Walk-in'), findsNothing);
     expect(find.text('Block Table'), findsNothing);
-    expect(api.nextActionLoads, 1, reason: 'A free table shows whose turn it is.');
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('T3'));
     await tester.pumpAndSettle();
-    expect(find.text('No-show #9'), findsOneWidget);
-    expect(find.text('Change table'), findsNothing);
+    expect(find.text('Waiting for #9. Seat them or mark no-show from the Queue tab.'), findsOneWidget);
+    expect(find.text('Seat #9'), findsNothing);
+    expect(find.text('No-show #9'), findsNothing);
+    expect(find.text('Move'), findsNothing);
+    expect(api.nextActionLoads, 0, reason: 'Whose turn it is shows on the Queue tab, not on a table.');
+  });
+
+  testWidgets('two free tables show two rows, and nobody is suggested twice', (tester) async {
+    final api = await _pumpQueueWithTwoFreeTables(tester);
+
+    expect(find.text('2 tables ready'), findsOneWidget);
+    expect(find.text('T1 is free · 4 seats'), findsOneWidget);
+    expect(find.text('Suggested: #14 Asha, 2 guests.'), findsOneWidget);
+    expect(find.text('T5 is free · 2 seats'), findsOneWidget);
+    expect(find.text('Suggested: #15 Ravi Shah, 2 guests.'), findsOneWidget, reason: 'Asha is already suggested for T1.');
+    expect(api.nextActionLoads, 2, reason: 'Only the free tables are asked about.');
+    await _closeScreen(tester);
+  });
+
+  testWidgets('a table for a locked big group shows Keep, and once kept only says it is waiting', (tester) async {
+    final api = await _pumpQueueWithKeepTable(tester, alreadyKept: false);
+    expect(find.text('Keep for #14'), findsOneWidget);
+    await tester.tap(find.text('Keep for #14'));
+    await tester.pumpAndSettle();
+    expect(api.calls, ['keep table 1 for guest 7']);
+    await _closeScreen(tester);
+
+    await _pumpQueueWithKeepTable(tester, alreadyKept: true);
+    expect(find.text('Kept for #14 Asha, 2 guests (4/9 seats ready). Waiting for more tables.'), findsOneWidget);
+    expect(find.text('Keep for #14'), findsNothing, reason: 'Keeping it again does nothing.');
+    expect(find.text('Other guest'), findsOneWidget);
+    await _closeScreen(tester);
+  });
+
+  testWidgets('the table is already chosen, so Call is one tap with Undo', (tester) async {
+    final api = await _pumpQueueWithTwoFreeTables(tester);
+
+    await tester.tap(find.text('Call #14 to T1'));
+    await tester.pumpAndSettle();
+
+    expect(api.calls, ['give table 1 to guest 7']);
+    expect(find.text('#14 Asha called to T1.'), findsOneWidget);
+    expect(find.text('Call #14 to T1'), findsNothing, reason: 'T1 is held now, so its row is gone.');
+    await _closeScreen(tester);
+  });
+
+  testWidgets('Other guest picks someone else, who is called to that same table at once', (tester) async {
+    final api = await _pumpQueueWithTwoFreeTables(tester);
+
+    await tester.tap(find.text('Other guest').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Who gets T1?'), findsOneWidget);
+    await tester.tap(find.textContaining('Ravi Shah').last);
+    await tester.pumpAndSettle();
+
+    expect(api.calls, ['give table 1 to guest 8']);
+    await _closeScreen(tester);
+  });
+
+  testWidgets('a table manager sees who a held table waits for, and since when', (tester) async {
+    final calledAt = DateTime.now().subtract(const Duration(minutes: 3)).toUtc().toIso8601String();
+    final api = _StaffApi()..queue = [QueueEntry.fromJson({..._guestJson, 'id': 9, 'queue_number': 9, 'status': 'called', 'called_at': calledAt})];
+    await _pumpTables(tester, api, _tableManager);
+
+    await tester.tap(find.text('T3'));
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting for #9 · called 3 min ago. Seat them when they sit down.'), findsOneWidget);
+    expect(find.text('Seat #9'), findsOneWidget);
   });
 
   testWidgets('the owner adds staff with a job, sees a taken number, and removes them', (tester) async {
@@ -239,5 +409,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.last, 'remove 1');
     expect(find.text('Add your staff'), findsOneWidget);
+  });
+
+  testWidgets('staff see their name, job and cafe on Profile with no Edit; the owner still can edit', (tester) async {
+    for (final (account, editButtons) in [(_tableManager, 0), (AppAccount.owner, 3)]) {
+      await tester.pumpWidget(ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          apiServiceProvider.overrideWithValue(_StaffApi()),
+          appAccountProvider.overrideWithValue(account),
+          profileProvider.overrideWith((ref) async => const CafeProfile(id: 1, name: 'Brew & Co', slug: 'brew-co', plan: 'free')),
+        ],
+        child: const MaterialApp(home: ProfileScreen()),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit'), findsNWidgets(editButtons), reason: account.isOwner ? 'owner' : 'staff');
+    }
+    expect(find.text('Brew & Co'), findsWidgets);
   });
 }

@@ -20,7 +20,7 @@ const int maxTablesPerCall = 4;
 /// Returns the chosen table ids, an empty list to call without a table (Table management off, or a
 /// cafe that has not added tables), or null when nothing may be called: the owner closed the sheet,
 /// or every table is busy.
-Future<List<int>?> pickTablesForCall(BuildContext context, WidgetRef ref, QueueEntry entry) async {
+Future<List<int>?> pickTablesForCall(BuildContext context, WidgetRef ref, QueueEntry entry, {Set<int>? preselectedTableIds}) async {
   // Table management off (or settings unreadable): the plain call, "please come to the counter".
   final bool tableMode;
   try {
@@ -53,7 +53,22 @@ Future<List<int>?> pickTablesForCall(BuildContext context, WidgetRef ref, QueueE
     if (openTables && context.mounted) context.go('/tables');
     return null;
   }
-  return qeShowModal<List<int>>(context, builder: (_) => PickTablesSheet(entry: entry, freeTables: free));
+  // The suggested table(s) are ticked already, so a right suggestion is one more tap.
+  final preselected = preselectedTableIds ?? suggestTablesForGuest(entry, free);
+  return qeShowModal<List<int>>(context, builder: (_) => PickTablesSheet(entry: entry, freeTables: free, preselectedIds: preselected));
+}
+
+/// The tables to tick first when calling [entry]: the smallest free table the group fits, else the
+/// biggest free table with the fewest others joined to it. Tables kept for another guest are skipped.
+/// Empty when the free tables cannot seat the group.
+Set<int> suggestTablesForGuest(QueueEntry entry, List<CafeTable> freeTables) {
+  final usable = [for (final t in freeTables) if (!t.isKept || t.keptForEntryId == entry.id) t];
+  final fits = [for (final t in usable) if (t.seats >= entry.partySize) t]..sort((a, b) => a.seats.compareTo(b.seats));
+  if (fits.isNotEmpty) return {fits.first.id};
+  if (usable.isEmpty) return const {};
+  final biggest = [...usable]..sort((a, b) => b.seats.compareTo(a.seats));
+  final joined = suggestTablesToJoin(biggest.first, entry.partySize, entry.id, usable);
+  return joined.isEmpty ? const {} : {biggest.first.id, for (final t in joined) t.id};
 }
 
 /// The fewest other free tables to join to [fixed] so [partySize] guests fit, fewest spare seats on

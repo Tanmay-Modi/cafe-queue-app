@@ -245,7 +245,7 @@ class _SummaryGrid extends StatelessWidget {
     final cards = [
       _SummaryCard(label: 'Total Served', value: _count('seated'), icon: LucideIcons.armchair, bg: AppTheme.greenBg, fg: AppTheme.green),
       _SummaryCard(label: 'Cancelled', value: _count('cancelled'), icon: LucideIcons.xCircle, bg: AppTheme.redBg, fg: AppTheme.red),
-      _SummaryCard(label: 'No Shows', value: _count('no_show'), icon: LucideIcons.userX, bg: AppTheme.violetBg, fg: AppTheme.violet),
+      _SummaryCard(label: 'No-shows', value: _count('no_show'), icon: LucideIcons.userX, bg: AppTheme.violetBg, fg: AppTheme.violet),
       _SummaryCard(label: 'Average Wait', value: _averageWait, suffix: ' min', icon: LucideIcons.timer, bg: AppTheme.accentSoft, fg: AppTheme.brown),
     ];
     return Column(children: [
@@ -365,7 +365,7 @@ class _FilterChips extends StatelessWidget {
     ('all',       'All'),
     ('seated',    'Seated'),
     ('cancelled', 'Cancelled'),
-    ('no_show',   'No Show'),
+    ('no_show',   'No-show'),
     ('skipped',   'Skipped'),
   ];
 

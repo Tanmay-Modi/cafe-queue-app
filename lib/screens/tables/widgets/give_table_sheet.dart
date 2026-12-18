@@ -10,9 +10,9 @@ import '../../widgets/qe_ui.dart';
 import 'table_actions_card.dart';
 import 'table_sheets.dart';
 
-/// "Give to someone else": the owner's own choice. Waiting guests in line order; a guest who fits the
+/// "Other guest": who gets this table, picked by hand. Waiting guests in line order; a guest who fits the
 /// table, or fits once free tables are joined to it, is chosen by tapping the row or its Call button.
-/// The owner then ticks the tables on the next sheet. Groups bigger than all free tables show "Too big".
+/// The tables are then ticked on the next sheet. Groups bigger than all free tables show "Too big".
 class GiveTableSheet extends ConsumerWidget {
   final CafeTable table;
   const GiveTableSheet({super.key, required this.table});
@@ -34,7 +34,7 @@ class GiveTableSheet extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        QeModalHeader(title: 'Give ${table.name} to someone else', eyebrow: '${seatsLabel(table.seats)} · in line order'),
+        QeModalHeader(title: 'Who gets ${table.name}?', eyebrow: '${seatsLabel(table.seats)} · in line order'),
         if (waiting.isEmpty)
           Text('Nobody is waiting in line.', style: AppTheme.sans(13, color: AppTheme.muted))
         else

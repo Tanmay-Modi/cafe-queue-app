@@ -144,7 +144,7 @@ void main() {
     // Call reads the Table management switch first; off means the plain call.
     api.settings.complete(CafeSettings(averageMinutesPerParty: 10, smsEnabled: true, notificationChannel: 'whatsapp', queueEnabled: true));
 
-    await tester.tap(find.text('Call Customer'));
+    await tester.tap(find.text('Call'));
     await tester.pump();
     await tester.pump();
 
