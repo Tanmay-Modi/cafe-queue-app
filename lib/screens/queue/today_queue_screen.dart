@@ -5,13 +5,19 @@ import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../config/app_theme.dart';
+import '../../models/queue_action_result.dart';
 import '../../models/queue_entry.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/queue_provider.dart';
+import '../../providers/tables_provider.dart';
 import '../dashboard/widgets/queue_open_state.dart';
+import '../tables/widgets/pick_tables_sheet.dart';
+import '../tables/widgets/table_sheets.dart';
 import '../widgets/live_refresh.dart';
 import '../widgets/qe_ui.dart';
 import '../widgets/shared.dart';
 import '../widgets/undo_snack_bar.dart';
+import 'widgets/ready_tables_panel.dart';
 import 'widgets/queue_list_skeleton.dart';
 
 /// Filter pills of the queue list. Active (the default) is everyone still in the queue: waiting, next and
@@ -40,19 +46,37 @@ enum QueueFilter {
 /// The queue list's filter. Kept while switching tabs; the Dashboard cards set it before opening the list.
 final queueFilterProvider = StateProvider<QueueFilter>((ref) => QueueFilter.active);
 
-/// Calls [entry] (no confirm) and offers Undo for the server's undo window. Shared with the Dashboard.
+/// Calls [entry] and offers Undo for the server's undo window. Shared with the Dashboard and the
+/// Ready tables panel. When the cafe has free tables, the table(s) are picked first; the suggested ones
+/// ([preselectedTableIds], else the best fit) are ticked already.
 /// Notifiers are read first: the calling card may be gone by the time Undo is tapped.
-Future<void> callGuestWithUndo(BuildContext context, WidgetRef ref, QueueEntry entry) async {
+Future<void> callGuestWithUndo(BuildContext context, WidgetRef ref, QueueEntry entry, {Set<int>? preselectedTableIds}) async {
   final messenger = ScaffoldMessenger.of(context);
   final queue = ref.read(queueProvider.notifier);
-  final dashboard = ref.read(dashboardProvider.notifier);
-  final result = await queue.call(entry.id);
+  // Only the owner has the Dashboard; reading it for staff would ask the server for a page they cannot open.
+  final dashboard = ref.read(appAccountProvider).isOwner ? ref.read(dashboardProvider.notifier) : null;
+  final tableIds = await pickTablesForCall(context, ref, entry, preselectedTableIds: preselectedTableIds);
+  if (tableIds == null) return;
+
+  final QueueActionResult result;
+  try {
+    result = await queue.call(entry.id, tableIds: tableIds);
+  } catch (e) {
+    // A table taken on another phone meanwhile: nothing changed, so say so and refresh the tables.
+    if (tableIds.isNotEmpty && context.mounted && tableChangedElsewhereMessage(e) != null) {
+      showTableActionError(context, ref, e);
+      return;
+    }
+    rethrow;
+  }
+  if (tableIds.isNotEmpty) ref.invalidate(tablesProvider);
+  final tables = result.entry.tableNames;
   UndoSnackBar.show(
     messenger,
-    message: '#${entry.queueNumber} ${entry.displayName} marked as called.',
+    message: '#${entry.queueNumber} ${entry.displayName} marked as called${tables.isEmpty ? '' : ' to ${tables.join(' + ')}'}.',
     onUndo: () async {
       await queue.undoCall(entry.id);
-      dashboard.reload();
+      dashboard?.reload();
     },
     visibleFor: result.undoWindow,
     messageHoldSeconds: result.messageHoldSeconds,
@@ -89,16 +113,22 @@ class _TodayQueueScreenState extends ConsumerState<TodayQueueScreen>
   _Sort _sort = _Sort.queueOrder;
   int _minute = DateTime.now().minute;
 
-  /// Re-reads the list in the background; an error view keeps its own retry.
-  /// Also redraws once a minute so "Waiting 12 min" keeps counting.
+  /// Re-reads the list (and the tables, for the Ready tables panel) in the background; an error view keeps
+  /// its own retry. Also redraws once a minute so "Waiting 12 min" keeps counting.
   @override
   void liveRefresh() {
     if (ref.read(queueProvider).hasValue) {
       ref.read(queueProvider.notifier).silentRefresh();
     }
+    if (_showsReadyTables && ref.read(tablesProvider).hasValue) {
+      ref.read(tablesProvider.notifier).silentRefresh();
+    }
     final now = DateTime.now().minute;
     if (now != _minute) setState(() => _minute = now);
   }
+
+  /// The Ready tables panel is for whoever calls guests, when the cafe uses tables.
+  bool get _showsReadyTables => ref.read(appAccountProvider).canManageQueue && ref.read(tableModeProvider);
 
   @override
   void dispose() {
@@ -190,7 +220,8 @@ class _TodayQueueScreenState extends ConsumerState<TodayQueueScreen>
     final picked = await _showDropdown<String>(anchor, width: 208, builder: (ctx) => [
           _MenuItem(label: 'Add Customer', icon: LucideIcons.userPlus, onTap: () => Navigator.of(ctx).pop('add')),
           _MenuItem(label: 'View Queue History', icon: LucideIcons.history, onTap: () => Navigator.of(ctx).pop('history')),
-          if (open != null)
+          // Opening and pausing the queue is a setting, so only the owner does it.
+          if (open != null && ref.read(appAccountProvider).isOwner)
             _MenuItem(
               label: open ? 'Pause Queue' : 'Open Queue',
               icon: open ? LucideIcons.pause : LucideIcons.play,
@@ -262,6 +293,7 @@ class _TodayQueueScreenState extends ConsumerState<TodayQueueScreen>
             called: counts[QueueFilter.called]!,
             seated: counts[QueueFilter.seated]!,
           ),
+          if (ref.watch(appAccountProvider).canManageQueue && ref.watch(tableModeProvider)) const ReadyTablesPanel(),
           AnimatedSize(
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOut,
@@ -681,6 +713,13 @@ class _QueueCardState extends ConsumerState<_QueueCard> {
               const SizedBox(width: 4),
               Text(duration, style: meta.copyWith(color: AppTheme.muted)),
             ]),
+            // The table(s) a called or seated guest was given.
+            if (e.tableNames.isNotEmpty)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(LucideIcons.armchair, size: 14, color: AppTheme.brown),
+                const SizedBox(width: 4),
+                Text(e.tableNames.join(' + '), style: meta.copyWith(color: AppTheme.brown, fontWeight: FontWeight.w700)),
+              ]),
           ]),
         ]),
       ),
@@ -706,7 +745,7 @@ class _QueueCardState extends ConsumerState<_QueueCard> {
         child: Row(children: [
           if (_canCall)
             QeButton(
-              label: 'Call Customer',
+              label: 'Call',
               size: QeSize.sm,
               icon: LucideIcons.phoneCall,
               loading: _busy,
@@ -714,7 +753,7 @@ class _QueueCardState extends ConsumerState<_QueueCard> {
             )
           else
             QeButton(
-              label: 'Mark Seated',
+              label: 'Seat',
               variant: QeVariant.caramel,
               size: QeSize.sm,
               icon: LucideIcons.armchair,

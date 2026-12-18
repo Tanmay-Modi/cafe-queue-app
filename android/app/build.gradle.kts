@@ -52,12 +52,19 @@ android {
             }
         }
         release {
-            // Google Play rejects debug-signed apps: release builds need the upload key.
+            // Google Play rejects debug-signed apps: release builds need the upload key (checked below).
             signingConfig = signingConfigs.findByName("release")
-                ?: throw GradleException(
-                    "android/key.properties is missing: release builds must be signed with the QueueEasy upload key.",
-                )
         }
+    }
+}
+
+// Only a release build stops without the upload key; debug and device-test builds do not need it.
+gradle.taskGraph.whenReady {
+    val releaseRequested = allTasks.any { it.project == project && it.name.contains("Release") }
+    if (releaseRequested && android.signingConfigs.findByName("release") == null) {
+        throw GradleException(
+            "android/key.properties is missing: release builds must be signed with the QueueEasy upload key.",
+        )
     }
 }
 

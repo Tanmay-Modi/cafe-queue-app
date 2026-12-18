@@ -1,7 +1,7 @@
 name: cafe_queue_app
 description: QueueEasy — queue management for cafes and restaurants.
 publish_to: 'none'
-version: 1.0.1+3
+version: 1.0.2+4
 
 environment:
   sdk: ^3.12.1

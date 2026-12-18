@@ -3,10 +3,14 @@ import 'package:image_picker/image_picker.dart';
 import '../config/app_config.dart';
 import '../models/cafe_profile.dart';
 import '../models/cafe_settings.dart';
+import '../models/cafe_table.dart';
+import '../models/table_next_action.dart';
+import '../models/table_suggestion.dart';
 import '../models/dashboard_stats.dart';
 import '../models/owner_notification.dart';
 import '../models/queue_action_result.dart';
 import '../models/queue_entry.dart';
+import '../models/staff_member.dart';
 import 'storage_service.dart';
 
 class ApiService {
@@ -309,7 +313,9 @@ class ApiService {
   }
 
   /// Call, Cancel and No-show can be undone: the answer says how long, and the guest's message waits that long.
-  Future<QueueActionResult> callCustomer(int id)   => _patchUndoableAction(id, 'call');
+  /// [tableIds] holds those free tables for the guest in the same step; empty is the plain call.
+  Future<QueueActionResult> callCustomer(int id, {List<int> tableIds = const []}) =>
+      _patchUndoableAction(id, 'call', data: tableIds.isEmpty ? null : {'table_ids': tableIds});
   Future<QueueEntry> seatCustomer(int id)          => _patchAction(id, 'seat');
   Future<QueueEntry> skipCustomer(int id)          => _patchAction(id, 'skip');
   Future<QueueActionResult> cancelCustomer(int id) => _patchUndoableAction(id, 'cancel');
@@ -324,9 +330,105 @@ class ApiService {
     return QueueEntry.fromJson((res.data as Map<String, dynamic>)['entry'] as Map<String, dynamic>);
   }
 
-  Future<QueueActionResult> _patchUndoableAction(int id, String action) async {
-    final res = await _dio.patch('/queue/$id/$action');
+  Future<QueueActionResult> _patchUndoableAction(int id, String action, {Map<String, dynamic>? data}) async {
+    final res = await _dio.patch('/queue/$id/$action', data: data);
     return QueueActionResult.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  // ── Tables ──────────────────────────────────────────────────────────────────
+
+  /// The cafe's tables with status and minutes seated (polled while the Tables tab is open).
+  Future<List<CafeTable>> getTables() => _getPolled('/tables', (data) {
+        final list = (data as Map<String, dynamic>)['data'] as List<dynamic>;
+        return [for (final item in list) CafeTable.fromJson(item as Map<String, dynamic>)];
+      });
+
+  Future<CafeTable> createTable({required String name, required int seats}) async {
+    final res = await _dio.post('/tables', data: {'name': name, 'seats': seats});
+    return CafeTable.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<CafeTable> updateTable(int id, {required String name, required int seats}) async {
+    final res = await _dio.patch('/tables/$id', data: {'name': name, 'seats': seats});
+    return CafeTable.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteTable(int id) => _dio.delete('/tables/$id');
+
+  // ── Staff (owner only) ──────────────────────────────────────────────────────
+
+  /// The cafe's staff: queue managers and table managers.
+  Future<List<StaffMember>> getStaff() async {
+    final res = await _dio.get('/staff');
+    final list = (res.data as Map<String, dynamic>)['data'] as List<dynamic>;
+    return [for (final item in list) StaffMember.fromJson(item as Map<String, dynamic>)];
+  }
+
+  /// Adds a staff member; 422 with errors.phone when the number already has an account.
+  Future<StaffMember> addStaffMember({required String name, required String phone, required bool canManageQueue, required bool canManageTables}) async {
+    final res = await _dio.post('/staff', data: {'name': name, 'phone': phone, 'can_manage_queue': canManageQueue, 'can_manage_tables': canManageTables});
+    return StaffMember.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  /// Changes a staff member; new jobs or a new number sign them out on their phone.
+  Future<StaffMember> updateStaffMember(int id, {required String name, required String phone, required bool canManageQueue, required bool canManageTables}) async {
+    final res = await _dio.patch('/staff/$id', data: {'name': name, 'phone': phone, 'can_manage_queue': canManageQueue, 'can_manage_tables': canManageTables});
+    return StaffMember.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  /// Removes a staff member and signs them out.
+  Future<void> removeStaffMember(int id) => _dio.delete('/staff/$id');
+
+  /// Seats guests who did not join the queue; [partySize] is optional.
+  Future<CafeTable> seatWalkInAtTable(int id, {int? partySize}) =>
+      _patchTableAction(id, 'seat', data: {'party_size': ?partySize});
+  Future<CafeTable> freeTable(int id)    => _patchTableAction(id, 'free');
+  Future<CafeTable> blockTable(int id)   => _patchTableAction(id, 'block');
+  Future<CafeTable> unblockTable(int id) => _patchTableAction(id, 'unblock');
+
+  /// Up to three waiting guests that fit the table, best first.
+  Future<List<TableSuggestion>> getTableSuggestions(int id) async {
+    final res = await _dio.get('/tables/$id/suggestions');
+    final list = (res.data as Map<String, dynamic>)['data'] as List? ?? const [];
+    return [for (final item in list) TableSuggestion.fromJson(item as Map<String, dynamic>)];
+  }
+
+  /// Frees an occupied table and calls the guest to it in one step; the answer also has the undo window.
+  Future<({CafeTable table, QueueActionResult call})> freeTableAndCall(int tableId, int queueEntryId) async {
+    final res = await _dio.patch('/tables/$tableId/free-and-call', data: {'queue_entry_id': queueEntryId});
+    final body = res.data as Map<String, dynamic>;
+    return (table: CafeTable.fromJson(body['table'] as Map<String, dynamic>), call: QueueActionResult.fromJson(body));
+  }
+
+  /// Whose turn this table is: call a guest, keep it for a big group, or call them to joined tables.
+  Future<TableNextAction> getTableNextAction(int tableId) async {
+    final res = await _dio.get('/tables/$tableId/next-action');
+    return TableNextAction.fromJson((res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>);
+  }
+
+  /// Frees the table if guests sat there and calls the guest to it (with the tables kept for them).
+  Future<({CafeTable table, QueueActionResult call})> giveTableToGuest(int tableId, int queueEntryId) async {
+    final res = await _dio.patch('/tables/$tableId/give', data: {'queue_entry_id': queueEntryId});
+    final body = res.data as Map<String, dynamic>;
+    return (table: CafeTable.fromJson(body['table'] as Map<String, dynamic>), call: QueueActionResult.fromJson(body));
+  }
+
+  /// Frees the table if guests sat there and keeps it for a waiting big group.
+  Future<CafeTable> keepTableForGuest(int tableId, int queueEntryId) =>
+      _patchTableAction(tableId, 'keep', data: {'queue_entry_id': queueEntryId});
+
+  /// "Change table": moves the guests of a held or occupied table (with its joined tables) to [tableIds];
+  /// no message goes to the guest. Answers the group's tables after the move.
+  Future<List<CafeTable>> moveTableGuests(int tableId, List<int> tableIds) async {
+    final res = await _dio.patch('/tables/$tableId/move', data: {'table_ids': tableIds});
+    return [
+      for (final t in ((res.data as Map<String, dynamic>)['data'] as List).cast<Map<String, dynamic>>()) CafeTable.fromJson(t),
+    ];
+  }
+
+  Future<CafeTable> _patchTableAction(int id, String action, {Map<String, dynamic>? data}) async {
+    final res = await _dio.patch('/tables/$id/$action', data: data);
+    return CafeTable.fromJson(res.data as Map<String, dynamic>);
   }
 
   // ── QR Code ─────────────────────────────────────────────────────────────────

@@ -6,7 +6,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/queue_provider.dart';
 
 /// Tells screens when another page covers them or comes off them (registered on the app router).
-final RouteObserver<ModalRoute<void>> appRouteObserver = RouteObserver<ModalRoute<void>>();
+final RouteObserver<ModalRoute<void>> appRouteObserver = UncoverOnRemoveRouteObserver();
+
+/// A route observer that also uncovers a screen when the page on top is removed rather than popped:
+/// `context.go` from a pushed page (Add customer -> View Queue) removes it, and a plain [RouteObserver]
+/// would leave the screen below paused for good.
+class UncoverOnRemoveRouteObserver extends RouteObserver<ModalRoute<void>> {
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    super.didRemove(route, previousRoute);
+    if (route is ModalRoute<void> && previousRoute is ModalRoute<void>) didPop(route, previousRoute);
+  }
+}
 
 /// Keeps a screen's data live while, and only while, the screen is actually visible.
 ///

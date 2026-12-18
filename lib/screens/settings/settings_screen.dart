@@ -62,6 +62,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
   late bool   _smsEnabled;
   late String _notificationChannel;
   late bool   _queueEnabled;
+  late bool   _tableModeEnabled;
 
   /// Saves run one after another, so quick taps reach the server in the order they were made.
   Future<void> _saveQueue = Future.value();
@@ -73,6 +74,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
     _smsEnabled          = widget.settings.smsEnabled;
     _notificationChannel = widget.settings.notificationChannel;
     _queueEnabled        = widget.settings.queueEnabled;
+    _tableModeEnabled    = widget.settings.tableModeEnabled;
   }
 
   /// Saves one changed setting at once (no Save button). The screen already shows the new value;
@@ -108,6 +110,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
         'queue_enabled'             => saved.queueEnabled,
         'average_minutes_per_party' => saved.averageMinutesPerParty,
         'sms_enabled'               => saved.smsEnabled,
+        'table_mode_enabled'        => saved.tableModeEnabled,
         _                           => saved.notificationChannel,
       };
 
@@ -119,6 +122,8 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
         _avgMinutes = saved.averageMinutesPerParty;
       case 'sms_enabled':
         _smsEnabled = saved.smsEnabled;
+      case 'table_mode_enabled':
+        _tableModeEnabled = saved.tableModeEnabled;
       default:
         _notificationChannel = saved.notificationChannel;
     }
@@ -134,6 +139,13 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
   void _saveAvgMinutes(int value, int old) {
     if (value == old) return;
     _saveChange('average_minutes_per_party', value, 'Avg. time set to $value min', () => _avgMinutes = old);
+  }
+
+  void _setTableModeEnabled(bool value) {
+    final old = _tableModeEnabled;
+    setState(() => _tableModeEnabled = value);
+    _saveChange('table_mode_enabled', value, value ? 'Table management turned on' : 'Table management turned off',
+        () => _tableModeEnabled = old);
   }
 
   void _setSmsEnabled(bool value) {
@@ -163,6 +175,8 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
           const _Divider(),
           _avgTimeBlock(),
         ]),
+        const SizedBox(height: 16),
+        _SettingsCard(title: 'Tables', children: [_tableModeRow()]),
         const SizedBox(height: 16),
         _SettingsCard(title: 'Customer Messages', children: [
           _customerNotificationsRow(),
@@ -262,6 +276,27 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
         ]),
       ]),
     );
+  }
+
+  Widget _tableModeRow() {
+    return Row(children: [
+      const QeIconTile(icon: LucideIcons.armchair),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Table Management', style: AppTheme.sans(13.5, weight: FontWeight.w700, color: AppTheme.ink)),
+          const SizedBox(height: 2),
+          Text(
+            _tableModeEnabled
+                ? 'Tap a free table and the app tells you who is next, joining tables for big groups.'
+                : 'Off: queue only. Call asks guests to come to the counter.',
+            style: AppTheme.sans(12, color: AppTheme.body),
+          ),
+        ]),
+      ),
+      const SizedBox(width: 12),
+      QeToggle(value: _tableModeEnabled, onChanged: _setTableModeEnabled, semanticLabel: 'Table management'),
+    ]);
   }
 
   Widget _customerNotificationsRow() {

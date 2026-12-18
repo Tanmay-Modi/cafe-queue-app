@@ -3,6 +3,9 @@ class CafeSettings {
   final bool smsEnabled;
   final String notificationChannel;
   final bool queueEnabled;
+
+  /// On: Tables tab, and a free table tells the owner who is next. Off: queue only.
+  final bool tableModeEnabled;
   final Map<String, dynamic> support;
 
   const CafeSettings({
@@ -10,6 +13,7 @@ class CafeSettings {
     required this.smsEnabled,
     required this.notificationChannel,
     required this.queueEnabled,
+    this.tableModeEnabled = false,
     this.support = const {},
   });
 
@@ -18,6 +22,7 @@ class CafeSettings {
     smsEnabled:             json['sms_enabled'] as bool? ?? true,
     notificationChannel:    json['notification_channel'] as String? ?? 'whatsapp',
     queueEnabled:           json['queue_enabled'] as bool? ?? true,
+    tableModeEnabled:       json['table_mode_enabled'] as bool? ?? false,
     support:                (json['support'] as Map?)?.cast<String, dynamic>() ?? const {},
   );
 }

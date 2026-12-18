@@ -174,8 +174,8 @@ void main() {
     testWidgets('No Show on the details page shows the 8-second undo bar; UNDO restores the guest', (tester) async {
       final api = await _pumpDetail(tester, _buildEntry({'status': 'next'}));
 
-      await _pressButton(tester, 'No Show');
-      tester.widget<QeButton>(find.ancestor(of: find.text('Mark No Show'), matching: find.byType(QeButton)).last).onPressed!();
+      await _pressButton(tester, 'No-show');
+      tester.widget<QeButton>(find.ancestor(of: find.text('Mark No-show'), matching: find.byType(QeButton)).last).onPressed!();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -203,10 +203,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('#14 called'), findsOneWidget);
       expect(find.text('Was this a mistake?'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsNothing, reason: 'No close button next to Undo to hit by mistake.');
+      expect(tester.getSize(find.ancestor(of: find.text('Undo'), matching: find.byType(Container)).first).height, greaterThanOrEqualTo(48));
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
 
       expect(undone, 1);
     });
+
+    testWidgets('the UNDO bar closes by itself when its time is up', (tester) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
+        return TextButton(
+          onPressed: () => UndoSnackBar.show(ScaffoldMessenger.of(context), message: '#14 called', onUndo: () async {}),
+          child: const Text('act'),
+        );
+      }))));
+
+      await tester.tap(find.text('act'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 9));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+    });
   });
+
+  group('Guest details', () {
+    testWidgets('a seated guest shows their tables', (tester) async {
+      await _pumpDetail(tester, _buildEntry({'status': 'seated', 'table_names': ['T10', 'T1']}));
+      expect(find.text('Table'), findsOneWidget);
+      expect(find.text('T10 + T1'), findsOneWidget);
+    });
+
+    testWidgets('a waiting guest has no table row', (tester) async {
+      await _pumpDetail(tester, _buildEntry({'status': 'waiting'}));
+      expect(find.text('Table'), findsNothing);
+    });
+  });
+
 }

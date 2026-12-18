@@ -27,6 +27,7 @@ import 'package:google_fonts/google_fonts.dart';
 class _PendingApi implements ApiService {
   final entry = Completer<QueueEntry>();
   final callResult = Completer<QueueActionResult>();
+  final settings = Completer<CafeSettings>();
 
   @override
   Future<DashboardStats> getDashboard() => Completer<DashboardStats>().future;
@@ -37,13 +38,13 @@ class _PendingApi implements ApiService {
   @override
   Future<CafeProfile> getProfile() => Completer<CafeProfile>().future;
   @override
-  Future<CafeSettings> getSettings() => Completer<CafeSettings>().future;
+  Future<CafeSettings> getSettings() => settings.future;
   @override
   Future<Map<String, dynamic>> getQrCode() => Completer<Map<String, dynamic>>().future;
   @override
   Future<QueueEntry> getEntry(int id) => entry.future;
   @override
-  Future<QueueActionResult> callCustomer(int id) => callResult.future;
+  Future<QueueActionResult> callCustomer(int id, {List<int> tableIds = const []}) => callResult.future;
   @override
   Future<int> countUnreadOwnerNotifications() async => 0;
 
@@ -140,8 +141,11 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('#14'), findsOneWidget);
+    // Call reads the Table management switch first; off means the plain call.
+    api.settings.complete(CafeSettings(averageMinutesPerParty: 10, smsEnabled: true, notificationChannel: 'whatsapp', queueEnabled: true));
 
-    await tester.tap(find.text('Call Customer'));
+    await tester.tap(find.text('Call'));
+    await tester.pump();
     await tester.pump();
 
     expect(find.text('#14'), findsOneWidget);

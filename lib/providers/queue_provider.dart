@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/dashboard_stats.dart';
@@ -11,7 +13,7 @@ import 'providers.dart';
 /// - [reload] always sends a fresh request (after a change) and drops any older answer still on its
 ///   way, so a slow poll can never bring back the list from before the change.
 /// - An answer equal to what is on screen is not applied, so nothing redraws when nothing changed.
-mixin _BackgroundLoad<T> on AsyncNotifier<T> {
+mixin BackgroundLoad<T> on AsyncNotifier<T> {
   int _generation = 0;
   Future<void>? _inFlight;
 
@@ -60,7 +62,7 @@ mixin _BackgroundLoad<T> on AsyncNotifier<T> {
   }
 }
 
-class QueueNotifier extends AsyncNotifier<List<QueueEntry>> with _BackgroundLoad<List<QueueEntry>> {
+class QueueNotifier extends AsyncNotifier<List<QueueEntry>> with BackgroundLoad<List<QueueEntry>> {
   @override
   Future<List<QueueEntry>> build() => fetch();
 
@@ -80,8 +82,9 @@ class QueueNotifier extends AsyncNotifier<List<QueueEntry>> with _BackgroundLoad
     return reload();
   }
 
-  Future<QueueActionResult> call(int id) async {
-    final result = await ref.read(apiServiceProvider).callCustomer(id);
+  /// Calls the guest; [tableIds] holds those tables for them.
+  Future<QueueActionResult> call(int id, {List<int> tableIds = const []}) async {
+    final result = await ref.read(apiServiceProvider).callCustomer(id, tableIds: tableIds);
     await _afterChange(result.entry);
     return result;
   }
@@ -137,7 +140,7 @@ final queueProvider = AsyncNotifierProvider<QueueNotifier, List<QueueEntry>>(Que
 /// not reload it.
 const Duration liveRefreshInterval = Duration(seconds: 5);
 
-class DashboardNotifier extends AsyncNotifier<DashboardStats> with _BackgroundLoad<DashboardStats> {
+class DashboardNotifier extends AsyncNotifier<DashboardStats> with BackgroundLoad<DashboardStats> {
   @override
   Future<DashboardStats> build() {
     ref.watch(apiServiceProvider);
@@ -153,8 +156,49 @@ class DashboardNotifier extends AsyncNotifier<DashboardStats> with _BackgroundLo
 
 final dashboardProvider = AsyncNotifierProvider<DashboardNotifier, DashboardStats>(DashboardNotifier.new);
 
-final settingsProvider = FutureProvider.autoDispose((ref) {
-  return ref.watch(apiServiceProvider).getSettings();
+/// The cafe's settings from the server; each load also remembers the Table management setting.
+final settingsProvider = FutureProvider.autoDispose((ref) async {
+  final lastKnownTableMode = ref.read(lastKnownTableModeProvider.notifier);
+  final settings = await ref.watch(apiServiceProvider).getSettings();
+  lastKnownTableMode.remember(settings.tableModeEnabled);
+  return settings;
+});
+
+/// Table management as last loaded from the server, kept on the phone; null when never loaded.
+/// Used while settings load or the server cannot be reached, so the Tables tab does not vanish.
+class LastKnownTableModeNotifier extends Notifier<bool?> {
+  @override
+  bool? build() {
+    unawaited(_loadSaved());
+    return null;
+  }
+
+  /// Reads the saved value once; a value loaded from the server meanwhile wins.
+  Future<void> _loadSaved() async {
+    try {
+      final saved = await ref.read(storageServiceProvider).readTableModeEnabled();
+      state ??= saved;
+    } catch (_) {
+      // No saved value: the tab waits for the server, as before.
+    }
+  }
+
+  /// Keeps the value the server just sent, in memory and on the phone.
+  void remember(bool enabled) {
+    state = enabled;
+    unawaited(ref.read(storageServiceProvider).saveTableModeEnabled(enabled).catchError((_) {}));
+  }
+
+  /// Forgets it at sign-out, so the next account never starts with this cafe's tab.
+  void forget() => state = null;
+}
+
+final lastKnownTableModeProvider = NotifierProvider<LastKnownTableModeNotifier, bool?>(LastKnownTableModeNotifier.new);
+
+/// True when the cafe uses Table management (Settings). While settings load or fail, the last
+/// known value; false when there is none.
+final tableModeProvider = Provider.autoDispose<bool>((ref) {
+  return ref.watch(settingsProvider).valueOrNull?.tableModeEnabled ?? ref.watch(lastKnownTableModeProvider) ?? false;
 });
 
 final profileProvider = FutureProvider((ref) {

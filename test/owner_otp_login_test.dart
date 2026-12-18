@@ -1,5 +1,6 @@
 // Owners sign in and register with their mobile number and a 6-digit code: no email or
 // password, wrong codes never block, and Resend unlocks one minute after the last code.
+import 'package:cafe_queue_app/models/app_account.dart';
 import 'package:cafe_queue_app/providers/auth_provider.dart';
 import 'package:cafe_queue_app/providers/providers.dart';
 import 'package:cafe_queue_app/screens/auth/login_screen.dart';
@@ -71,7 +72,10 @@ class _MemoryStorage implements StorageService {
   String? token;
 
   @override
-  Future<void> saveAuth({required String token, required int cafeId, required String cafeName}) async => this.token = token;
+  Future<void> saveAuth({required String token, required int cafeId, required String cafeName, required AppAccount account}) async => this.token = token;
+
+  @override
+  Future<AppAccount> readAccount() async => AppAccount.owner;
 
   @override
   Future<String?> getToken() async => token;
