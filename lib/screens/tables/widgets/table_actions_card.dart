@@ -12,6 +12,7 @@ import '../../../providers/providers.dart';
 import '../../../providers/queue_provider.dart';
 import '../../widgets/qe_ui.dart';
 import 'table_sheets.dart';
+import '../../widgets/ai_call_badge.dart';
 
 /// What the owner picked on a table's card.
 enum TableAction {
@@ -225,8 +226,11 @@ class _TableActionsCardState extends ConsumerState<TableActionsCard> {
   /// "Waiting for #9 Desai · called 3 min ago. Seat them when they sit down." The call time comes from the line.
   Widget _heldGuestNote() {
     final entries = ref.read(queueProvider).valueOrNull ?? const <QueueEntry>[];
-    final calledAt = entries.where((e) => e.id == _table.heldForEntryId).firstOrNull?.calledAt;
-    final since = calledAt == null ? '' : ' · called ${_calledAgoLabel(calledAt)}';
+    final guest = entries.where((e) => e.id == _table.heldForEntryId).firstOrNull;
+    final calledAt = guest?.calledAt;
+    final aiCall = guest?.aiCall;
+    final since = (calledAt == null ? '' : ' · called ${_calledAgoLabel(calledAt)}') +
+        (aiCall == null ? '' : ' · ${AiCallBadge.label(aiCall)}');
     final where = _table.isJoinedGroup ? ' at ${_table.sittingGroupNames}' : '';
     return Text('Waiting for ${_table.guestLabel}$where$since. Seat them when they sit down.',
         style: AppTheme.sans(13, color: AppTheme.body).copyWith(height: 1.5));

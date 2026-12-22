@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show listEquals;
 
+import 'ai_call_info.dart';
+
 class QueueEntry {
   final int id;
   final int queueNumber;
@@ -36,6 +38,8 @@ class QueueEntry {
   final int passedCount;
   /// True for the waiting big group whose turn is locked: free tables are kept for them.
   final bool turnLocked;
+  /// The AI "table ready" call: due, calling, coming, left, no answer... Null when there is none.
+  final AiCallInfo? aiCall;
 
   const QueueEntry({
     required this.id,
@@ -63,6 +67,7 @@ class QueueEntry {
     this.tableNames = const [],
     this.passedCount = 0,
     this.turnLocked = false,
+    this.aiCall,
   });
 
   factory QueueEntry.fromJson(Map<String, dynamic> json) => QueueEntry(
@@ -91,6 +96,7 @@ class QueueEntry {
     tableNames:            [for (final name in json['table_names'] as List? ?? const []) name as String],
     passedCount:           json['passed_count'] as int? ?? 0,
     turnLocked:            json['turn_locked'] as bool? ?? false,
+    aiCall:                AiCallInfo.fromJson(json['ai_call']),
   );
 
   bool get isActive => ['waiting', 'next', 'called'].contains(status);
@@ -102,6 +108,7 @@ class QueueEntry {
         id, queueNumber, customerName, displayName, phone, partySize, status, source,
         position, estimatedWaitMinutes, groupsAhead, etaLow, etaHigh, etaSlower, canEdit, canUndoCall,
         canRestore, calledAt, seatedAt, cancelledAt, noShowAt, createdAt, tableNames.join(','), passedCount, turnLocked,
+        aiCall?.signature,
       ];
 
   /// Same values as another entry, so a background refresh that changed nothing skips the redraw.
