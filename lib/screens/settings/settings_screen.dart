@@ -63,6 +63,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
   late String _notificationChannel;
   late bool   _queueEnabled;
   late bool   _tableModeEnabled;
+  late bool   _aiCallEnabled;
 
   /// Saves run one after another, so quick taps reach the server in the order they were made.
   Future<void> _saveQueue = Future.value();
@@ -75,6 +76,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
     _notificationChannel = widget.settings.notificationChannel;
     _queueEnabled        = widget.settings.queueEnabled;
     _tableModeEnabled    = widget.settings.tableModeEnabled;
+    _aiCallEnabled       = widget.settings.aiCallEnabled;
   }
 
   /// Saves one changed setting at once (no Save button). The screen already shows the new value;
@@ -111,6 +113,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
         'average_minutes_per_party' => saved.averageMinutesPerParty,
         'sms_enabled'               => saved.smsEnabled,
         'table_mode_enabled'        => saved.tableModeEnabled,
+        'ai_call_enabled'           => saved.aiCallEnabled,
         _                           => saved.notificationChannel,
       };
 
@@ -124,6 +127,8 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
         _smsEnabled = saved.smsEnabled;
       case 'table_mode_enabled':
         _tableModeEnabled = saved.tableModeEnabled;
+      case 'ai_call_enabled':
+        _aiCallEnabled = saved.aiCallEnabled;
       default:
         _notificationChannel = saved.notificationChannel;
     }
@@ -146,6 +151,12 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
     setState(() => _tableModeEnabled = value);
     _saveChange('table_mode_enabled', value, value ? 'Table management turned on' : 'Table management turned off',
         () => _tableModeEnabled = old);
+  }
+
+  void _setAiCallEnabled(bool value) {
+    final old = _aiCallEnabled;
+    setState(() => _aiCallEnabled = value);
+    _saveChange('ai_call_enabled', value, value ? 'AI calls turned on' : 'AI calls turned off', () => _aiCallEnabled = old);
   }
 
   void _setSmsEnabled(bool value) {
@@ -176,7 +187,16 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
           _avgTimeBlock(),
         ]),
         const SizedBox(height: 16),
-        _SettingsCard(title: 'Tables', children: [_tableModeRow()]),
+        _SettingsCard(title: 'Tables', children: [
+          _tableModeRow(),
+          // Shown only when an admin made AI calls available to this cafe.
+          if (widget.settings.aiCallAvailable) ...[
+            const SizedBox(height: 14),
+            const _Divider(),
+            const SizedBox(height: 14),
+            _aiCallRow(),
+          ],
+        ]),
         const SizedBox(height: 16),
         _SettingsCard(title: 'Customer Messages', children: [
           _customerNotificationsRow(),
@@ -296,6 +316,27 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
       ),
       const SizedBox(width: 12),
       QeToggle(value: _tableModeEnabled, onChanged: _setTableModeEnabled, semanticLabel: 'Table management'),
+    ]);
+  }
+
+  Widget _aiCallRow() {
+    final help = !_tableModeEnabled
+        ? 'Needs Table Management: guests are called only when they have a table.'
+        : _aiCallEnabled
+            ? "If a called guest doesn't come, an AI phones them: press 1 if coming, 2 to leave the queue. 9 AM–9 PM only."
+            : 'Off: guests get only the WhatsApp message when their table is ready.';
+    return Row(children: [
+      const QeIconTile(icon: LucideIcons.phoneCall),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text("AI call when a guest doesn't come", style: AppTheme.sans(13.5, weight: FontWeight.w700, color: AppTheme.ink)),
+          const SizedBox(height: 2),
+          Text(help, style: AppTheme.sans(12, color: AppTheme.body)),
+        ]),
+      ),
+      const SizedBox(width: 12),
+      QeToggle(value: _aiCallEnabled, onChanged: _setAiCallEnabled, semanticLabel: 'AI calls'),
     ]);
   }
 

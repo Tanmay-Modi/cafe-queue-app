@@ -19,6 +19,7 @@ import '../widgets/shared.dart';
 import '../widgets/undo_snack_bar.dart';
 import 'widgets/ready_tables_panel.dart';
 import 'widgets/queue_list_skeleton.dart';
+import '../widgets/ai_call_badge.dart';
 
 /// Filter pills of the queue list. Active (the default) is everyone still in the queue: waiting, next and
 /// called. Waiting includes "next"; Cancelled includes no-show and skipped.
@@ -720,6 +721,8 @@ class _QueueCardState extends ConsumerState<_QueueCard> {
                 const SizedBox(width: 4),
                 Text(e.tableNames.join(' + '), style: meta.copyWith(color: AppTheme.brown, fontWeight: FontWeight.w700)),
               ]),
+            // Where the guest's AI "table ready" call stands (coming, no answer...).
+            if (e.aiCall != null) AiCallBadge(info: e.aiCall!),
           ]),
         ]),
       ),

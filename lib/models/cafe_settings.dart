@@ -6,6 +6,12 @@ class CafeSettings {
 
   /// On: Tables tab, and a free table tells the owner who is next. Off: queue only.
   final bool tableModeEnabled;
+
+  /// An admin made AI calls available to this cafe; only then the owner sees the switch.
+  final bool aiCallAvailable;
+
+  /// The owner's switch: an AI phones a called guest who does not come.
+  final bool aiCallEnabled;
   final Map<String, dynamic> support;
 
   const CafeSettings({
@@ -14,6 +20,8 @@ class CafeSettings {
     required this.notificationChannel,
     required this.queueEnabled,
     this.tableModeEnabled = false,
+    this.aiCallAvailable = false,
+    this.aiCallEnabled = true,
     this.support = const {},
   });
 
@@ -23,6 +31,8 @@ class CafeSettings {
     notificationChannel:    json['notification_channel'] as String? ?? 'whatsapp',
     queueEnabled:           json['queue_enabled'] as bool? ?? true,
     tableModeEnabled:       json['table_mode_enabled'] as bool? ?? false,
+    aiCallAvailable:        json['ai_call_available'] as bool? ?? false,
+    aiCallEnabled:          json['ai_call_enabled'] as bool? ?? true,
     support:                (json['support'] as Map?)?.cast<String, dynamic>() ?? const {},
   );
 }

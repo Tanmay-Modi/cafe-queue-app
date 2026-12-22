@@ -21,6 +21,7 @@ import '../../providers/tables_provider.dart';
 import '../tables/widgets/pick_tables_sheet.dart';
 import '../tables/widgets/table_actions_card.dart';
 import '../tables/widgets/table_sheets.dart';
+import '../widgets/ai_call_badge.dart';
 
 class QueueDetailScreen extends ConsumerStatefulWidget {
   final int entryId;
@@ -223,6 +224,8 @@ class _QueueDetailScreenState extends ConsumerState<QueueDetailScreen> {
       ),
       if (entry.calledAt != null)
         _InfoRow(icon: LucideIcons.phoneCall, label: 'Called At', value: _formatTime(entry.calledAt!)),
+      if (entry.aiCall != null)
+        _InfoRow(icon: AiCallBadge.icon(entry.aiCall!.state), label: 'AI call', valueWidget: AiCallBadge(info: entry.aiCall!)),
       if (entry.seatedAt != null)
         _InfoRow(icon: LucideIcons.armchair, label: 'Seated At', value: _formatTime(entry.seatedAt!)),
       if (entry.cancelledAt != null)
