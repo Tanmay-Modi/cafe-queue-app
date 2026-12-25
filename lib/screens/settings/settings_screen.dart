@@ -357,9 +357,6 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
     ]);
   }
 
-  /// Channels a cafe can pick now. SMS waits for DLT approval; add 'sms' and 'both' back when it is approved.
-  static const Set<String> _availableChannels = {'whatsapp'};
-
   Widget _channelBlock() {
     const options = [
       ('sms', LucideIcons.smartphone, 'SMS'),
@@ -379,7 +376,8 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
                 icon: icon,
                 title: title,
                 selected: _notificationChannel == value,
-                available: _availableChannels.contains(value),
+                // WhatsApp always works; SMS and Both wait until the server says SMS can reach guests.
+                available: value == 'whatsapp' || widget.settings.smsAvailable,
                 onTap: () => _setChannel(value, title),
               ),
             ),
